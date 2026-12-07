@@ -34,6 +34,7 @@ class _ExportPageState extends State<ExportPage> {
 
   bool _initialized = false;
   bool _busy = false;
+  bool _syncing = false;
 
   /// 第一次进页面默认选今天（今天没数据就退到最近有数据的一天）；
   /// 之后只做两件事：清掉已被删空的日期、清掉失效的勾选。
@@ -244,6 +245,31 @@ class _ExportPageState extends State<ExportPage> {
     }
   }
 
+  /// 把全部数据推到已配置的远程仓库
+  Future<void> _syncToCloud() async {
+    final store = ClipStore.instance;
+    if (!store.hasRemoteRepo) {
+      showToast(context, '还没配置同步仓库，去「设置 → 云端同步」填一下');
+      return;
+    }
+    setState(() => _syncing = true);
+    try {
+      final results = await store.syncToRemotes();
+      if (!mounted) return;
+      final failed = results.where((result) => !result.ok).toList();
+      if (failed.isEmpty) {
+        final names = results.map((result) => result.label).join('、');
+        showToast(context, '已同步到 $names');
+      } else {
+        showToast(context, '${failed.first.label}：${failed.first.message}');
+      }
+    } catch (error) {
+      if (mounted) showToast(context, '同步失败：$error');
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -278,7 +304,26 @@ class _ExportPageState extends State<ExportPage> {
                 ListView(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 220),
                   children: [
-                    const PageHeader(eyebrow: '批量导出', title: '导出内容'),
+                    PageHeader(
+                      eyebrow: '批量导出',
+                      title: '导出内容',
+                      action: FilledButton.icon(
+                        onPressed: _syncing ? null : _syncToCloud,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(78, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        icon: _syncing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 16),
+                        label: const Text('同步'),
+                      ),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       '日期定范围，标签缩内容，两者可以叠加。',

@@ -624,5 +624,25 @@ void main() {
       final picked = filterClipsByTags(clips, {'设计'});
       expect(picked.any((clip) => clip.id == 'c'), isFalse);
     });
+
+    test('是严格相等，不会把名字包含它的标签带出来', () {
+      final list = [
+        item('x', ['设计']),
+        item('y', ['设计稿']),
+        item('z', ['网页设计']),
+      ];
+      final picked = filterClipsByTags(list, {'设计'});
+      expect(picked.map((clip) => clip.id), ['x']);
+    });
+
+    test('标签首尾空格不影响匹配', () {
+      final list = [item('x', [' 设计 ']), item('y', ['设计'])];
+      expect(filterClipsByTags(list, {'设计'}).length, 2);
+      expect(filterClipsByTags(list, {' 设计 '}).length, 2);
+    });
+
+    test('只有空白标签时视为不筛选', () {
+      expect(filterClipsByTags(clips, {'  '}).length, 3);
+    });
   });
 }

@@ -11,6 +11,7 @@ import 'backup.dart';
 import 'bridge.dart';
 import 'core.dart';
 import 'models.dart';
+import 'sync.dart';
 import 'zip.dart';
 
 class AppStats {
@@ -132,6 +133,14 @@ class ClipStore extends ChangeNotifier {
       // （全新安装时 settings.json 根本不存在，走不到这里，仍会正常种一次。）
       _demoSeeded = map['demoSeeded'] as bool? ?? true;
       _fetchMetadata = map['fetchMetadata'] as bool? ?? true;
+      final gh = map['githubRepo'];
+      if (gh is Map<String, dynamic>) {
+        _githubRepo = RemoteRepo.fromJson(gh, 'github');
+      }
+      final ge = map['giteeRepo'];
+      if (ge is Map<String, dynamic>) {
+        _giteeRepo = RemoteRepo.fromJson(ge, 'gitee');
+      }
     }
   }
 
@@ -186,6 +195,10 @@ class ClipStore extends ChangeNotifier {
   /// 保存链接时是否抓取网页标题（需要联网，可在设置里关闭）
   bool _fetchMetadata = true;
 
+  /// 云端备份仓库配置（token 只存本机）
+  RemoteRepo _githubRepo = const RemoteRepo(platform: 'github');
+  RemoteRepo _giteeRepo = const RemoteRepo(platform: 'gitee');
+
   String get themeMode => _themeMode;
 
   String get exportFormat => _exportFormat;
@@ -195,6 +208,26 @@ class ClipStore extends ChangeNotifier {
   bool get exportImages => _exportImages;
 
   bool get fetchMetadata => _fetchMetadata;
+
+  RemoteRepo get githubRepo => _githubRepo;
+
+  RemoteRepo get giteeRepo => _giteeRepo;
+
+  /// 至少配好一个仓库才能同步
+  bool get hasRemoteRepo => _githubRepo.isConfigured || _giteeRepo.isConfigured;
+
+  RemoteRepo repoFor(String platform) =>
+      platform == 'gitee' ? _giteeRepo : _githubRepo;
+
+  Future<void> setRemoteRepo(RemoteRepo repo) async {
+    if (repo.platform == 'gitee') {
+      _giteeRepo = repo;
+    } else {
+      _githubRepo = repo;
+    }
+    await _persistSettings();
+    notifyListeners();
+  }
 
   Future<void> setThemeMode(String mode) async {
     if (_themeMode == mode) return;
@@ -229,8 +262,49 @@ class ClipStore extends ChangeNotifier {
         'exportImages': _exportImages,
         'demoSeeded': _demoSeeded,
         'fetchMetadata': _fetchMetadata,
+        'githubRepo': _githubRepo.toJson(),
+        'giteeRepo': _giteeRepo.toJson(),
       }),
     );
+  }
+
+  /// 云端备份用的载荷：结构数据 + 图片文件名清单（不含图片二进制）。
+  String buildSyncPayload() {
+    final images = <String>{};
+    for (final clip in _clips) {
+      final name = clip.imageFileName;
+      if (name != null && name.isNotEmpty) images.add(name);
+    }
+    final data = {
+      'app': 'clippings',
+      'formatVersion': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'clips': _clips.map((clip) => clip.toJson()).toList(),
+      'tags': _tags.map((tag) => tag.toJson()).toList(),
+      'settings': {
+        'themeMode': _themeMode,
+        'exportFormat': _exportFormat,
+        'exportGroup': _exportGroup,
+        'exportImages': _exportImages,
+        'fetchMetadata': _fetchMetadata,
+      },
+      'images': images.toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(data);
+  }
+
+  /// 推一份备份到所有已配置的仓库，返回每个仓库的结果
+  Future<List<SyncResult>> syncToRemotes() async {
+    final payload = buildSyncPayload();
+    final results = <SyncResult>[];
+    for (final repo in [_githubRepo, _giteeRepo]) {
+      if (!repo.isConfigured) continue;
+      results.add(await uploadBackup(repo, payload, message: 'clippings backup ${formatDate(DateTime.now())}'));
+    }
+    if (results.isEmpty) {
+      results.add(const SyncResult('云端', false, '还没有配置同步仓库'));
+    }
+    return results;
   }
 
   /* ------------------------------ clips ------------------------------ */

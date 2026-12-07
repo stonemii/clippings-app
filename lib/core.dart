@@ -256,9 +256,16 @@ String? defaultExportDateKey(List<ExportDateGroup> groups, {DateTime? now}) {
 }
 
 /// 按标签筛选：空集合表示不限；选中多个标签时命中任意一个即可。
+///
+/// 匹配是**严格相等**（只去掉首尾空格做规范化），不做子串模糊匹配：
+/// 选「设计」不会带出「设计稿」这类只是名字包含它的内容。
 List<Clip> filterClipsByTags(List<Clip> clips, Set<String> tags) {
   if (tags.isEmpty) return clips;
-  return clips.where((clip) => clip.tags.any(tags.contains)).toList();
+  final wanted = tags.map((tag) => tag.trim()).where((tag) => tag.isNotEmpty).toSet();
+  if (wanted.isEmpty) return clips;
+  return clips
+      .where((clip) => clip.tags.any((tag) => wanted.contains(tag.trim())))
+      .toList();
 }
 
 String _tagSuffix(Clip clip) =>

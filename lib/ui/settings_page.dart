@@ -10,6 +10,7 @@ import '../bridge.dart';
 import '../core.dart';
 import '../models.dart';
 import '../store.dart';
+import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'paste_page.dart';
@@ -118,6 +119,97 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
+  }
+
+  /* ------------------------------ 云端同步 ------------------------------ */
+
+  Future<void> _editRepo(String platform) async {
+    final store = ClipStore.instance;
+    final current = store.repoFor(platform);
+    final owner = TextEditingController(text: current.owner);
+    final repo = TextEditingController(text: current.repo);
+    final branch = TextEditingController(text: current.branch);
+    final path = TextEditingController(text: current.path);
+    final token = TextEditingController(text: current.token);
+    final c = context.colors;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          platform == 'gitee' ? 'Gitee 同步' : 'GitHub 同步',
+          style: const TextStyle(fontSize: 16),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '填自己的仓库和访问令牌。令牌只存在本机，不会上传到任何服务。',
+                style: TextStyle(fontSize: 11, height: 1.6, color: c.sub),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: owner,
+                decoration: const InputDecoration(labelText: '用户名 / 组织'),
+              ),
+              TextField(
+                controller: repo,
+                decoration: const InputDecoration(labelText: '仓库名'),
+              ),
+              TextField(
+                controller: branch,
+                decoration: const InputDecoration(labelText: '分支（默认 main）'),
+              ),
+              TextField(
+                controller: path,
+                decoration: const InputDecoration(labelText: '文件路径（默认 clippings/backup.json）'),
+              ),
+              TextField(
+                controller: token,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: '访问令牌 Token'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          if (current.isConfigured)
+            TextButton(
+              onPressed: () async {
+                await store.setRemoteRepo(RemoteRepo(platform: platform));
+                if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+              },
+              child: const Text('清除'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true) {
+      await store.setRemoteRepo(
+        RemoteRepo(
+          platform: platform,
+          owner: owner.text.trim(),
+          repo: repo.text.trim(),
+          branch: branch.text.trim().isEmpty ? 'main' : branch.text.trim(),
+          token: token.text.trim(),
+          path: path.text.trim().isEmpty ? kDefaultSyncPath : path.text.trim(),
+        ),
+      );
+      if (mounted) {
+        showToast(context, '已保存 ${platform == 'gitee' ? 'Gitee' : 'GitHub'} 配置');
+      }
+    }
   }
 
   /* ------------------------------ 界面 ------------------------------ */
@@ -238,6 +330,32 @@ class _SettingsPageState extends State<SettingsPage> {
                       ],
                     ),
                   ),
+                const SectionHeader(title: '云端同步'),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.accentSoft,
+                    borderRadius: BorderRadius.circular(AppRadii.row),
+                  ),
+                  child: Text(
+                    '把全部收藏、标签和图片清单推到你自己的 Git 仓库，换机或误删后能找回。'
+                    '图片原图体积大，暂不随同步上传（需要图片请用上面的「导出备份」）。',
+                    style: TextStyle(fontSize: 11, height: 1.75, color: c.accent),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _SyncRow(
+                  title: 'GitHub',
+                  subtitle: store.githubRepo.summary,
+                  configured: store.githubRepo.isConfigured,
+                  onTap: () => _editRepo('github'),
+                ),
+                _SyncRow(
+                  title: 'Gitee',
+                  subtitle: store.giteeRepo.summary,
+                  configured: store.giteeRepo.isConfigured,
+                  onTap: () => _editRepo('gitee'),
+                ),
                 const SectionHeader(title: '分享接入'),
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -372,6 +490,71 @@ class _InfoRow extends StatelessWidget {
           if (trailing.isNotEmpty)
             Text(trailing, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.sub)),
         ],
+      ),
+    );
+  }
+}
+
+class _SyncRow extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool configured;
+  final VoidCallback onTap;
+
+  const _SyncRow({
+    required this.title,
+    required this.subtitle,
+    required this.configured,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: c.card,
+        borderRadius: BorderRadius.circular(AppRadii.row),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadii.row),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.row),
+              border: Border.all(color: c.line),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(subtitle, style: TextStyle(fontSize: 11, color: c.weak)),
+                    ],
+                  ),
+                ),
+                if (configured)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: c.accentSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text('已配置', style: TextStyle(fontSize: 10, color: c.accent)),
+                  ),
+                const SizedBox(width: 6),
+                Icon(Icons.chevron_right_rounded, size: 18, color: c.weak),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

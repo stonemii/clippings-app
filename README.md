@@ -98,9 +98,9 @@ env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy flutter test
 
 **静态分析**：`flutter analyze`（当前 0 error / 0 warning）。
 
-**应用图标**：白底 + 粗笔画字母 C（深墨绿 `#1F4A3A`），开口朝右、两端是圆头，开口里嵌一个暖橙圆角方块（`#D9822B`）当记忆点。设计源在 `design/icon/`（512 / 1024 / 48px 预览），由 `tool/gen_icon.py` 几何绘制，4 倍超采样后 LANCZOS 缩放。
+**应用图标**：白底 + 三根并排的圆角竖条，像立着的三本书——深绿 `#2F6A54`、暖橙 `#D9822B`、藏蓝 `#35506B`。三色明度接近，视觉重心不会偏向任何一侧（早期版本把唯一的橙色放在最右，实机上看就是“没居中”）。条宽 68、间距 10、高 248、圆角 32。设计源在 `design/icon/`（512 / 1024 / 48px 预览），由 `tool/gen_icon.py` 几何绘制，4 倍超采样后 LANCZOS 缩放。
 
-> 关键约束：所有内容必须落在自适应图标的安全圆内（108dp 画布中心 72dp 圆，换算到 512 逻辑约半径 170），所以 C 的外半径收到 164。`design/icon/circle-preview.png` 是圆形裁切模拟图，改尺寸后先看这张——之前双字竖排字号放到 206，就是这样被圆形遮罩截断的。
+> 关键约束：所有内容必须落在自适应图标的安全圆内（108dp 画布中心 72dp 圆，换算到 512 逻辑约半径 170）。`design/icon/circle-preview.png` 是圆形裁切模拟图，改尺寸后先看这张——之前双字竖排字号放到 206，就是这样被圆形遮罩截断的。
 
 改配色或造型后跑一次 `python tool/gen_icon.py`，会同时覆盖 `android/app/src/main/res/mipmap-*/ic_launcher.png`（传统图标）与 `ic_launcher_foreground.png`（Android 8+ 自适应图标前景，背景色 `#FFFFFF`）。
 
@@ -113,9 +113,10 @@ env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy flutter test
 | 03 搜索 | `ui/search_page.dart` | 四字段检索、关键词高亮、类型筛选、未分类入口 |
 | 04 标签 | `ui/tags_page.dart` | 数量聚合、色点、新建/重命名/删除、点标签看内容 |
 | 05 详情 / 编辑 | `ui/detail_page.dart`、`ui/edit_page.dart` | 查看正文与图片、标签增删、**标题 / 正文 / 原文链接 / 收藏时间 / 标签可二次编辑**、复制全文、删除 |
-| 06 批量导出 | `ui/export_page.dart` | **日期可多选（默认今天）、选中日期默认全选且可逐条取消**、**按标签筛选且可与日期叠加（多标签为「任一」）**、**底部悬浮「导出 N 条」不用翻到底**、md/txt、**原文链接单列**、**含图片自动打包 zip**、时间分组、前 14 行预览 |
+| 06 批量导出 | `ui/export_page.dart` | **日期可多选（默认今天）、选中日期默认全选且可逐条取消**、**按标签筛选且可与日期叠加（严格相等，多标签为「任一」）**、**右上角一键云端同步**、**底部悬浮「导出 N 条」不用翻到底**、md/txt、**原文链接单列**、**含图片自动打包 zip**、时间分组、前 14 行预览 |
 | 07 导出完成 | `ui/done_page.dart` | 文件名/大小/条数（含图片数）、再次分享 |
 | 08 粘贴速存 | `ui/paste_page.dart` | **加号先弹「剪贴板新增 / 手动输入」两选项**、**选剪贴板即自动读取、不用再点一次**、三步条、自动识别、**标题可改**、手动选标签、手动兜底 |
+| 09 云端备份 | `sync.dart`、`ui/settings_page.dart` | **把收藏/标签/图片清单推到你自己的 GitHub 或 Gitee 仓库**、设置里弹窗填 owner/repo/branch/文件路径/token、导出页右上角「同步」一键触发、token 只存本机 settings.json、失败给出可读原因（401/403/404/422） |
 | 设置 | `ui/settings_page.dart` | 主题、统计、**导出备份 / 导入备份**、分享说明、示例数据、清空 |
 
 ## 5. Android 分享接入

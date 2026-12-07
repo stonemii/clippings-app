@@ -1,0 +1,237 @@
+/// 云端备份：把本地数据推到 GitHub / Gitee 仓库。
+///
+/// 用 `dart:io` 的 HttpClient 直接调 API，不额外引依赖。
+/// token 只存在本机 settings.json，不上传、不外发。
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+const String kDefaultSyncPath = 'clippings/backup.json';
+
+/// 一个远程仓库的配置。
+class RemoteRepo {
+  final String platform; // 'github' | 'gitee'
+  final String owner;
+  final String repo;
+  final String branch;
+  final String token;
+  final String path;
+
+  const RemoteRepo({
+    required this.platform,
+    this.owner = '',
+    this.repo = '',
+    this.branch = 'main',
+    this.token = '',
+    this.path = kDefaultSyncPath,
+  });
+
+  bool get isConfigured =>
+      owner.trim().isNotEmpty && repo.trim().isNotEmpty && token.trim().isNotEmpty;
+
+  String get label => platform == 'gitee' ? 'Gitee' : 'GitHub';
+
+  String get summary {
+    if (!isConfigured) return '未配置';
+    final b = branch.trim().isEmpty ? 'main' : branch.trim();
+    return '${owner.trim()}/${repo.trim()} · $b';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'platform': platform,
+        'owner': owner,
+        'repo': repo,
+        'branch': branch,
+        'token': token,
+        'path': path,
+      };
+
+  factory RemoteRepo.fromJson(Map<String, dynamic> json, String platform) => RemoteRepo(
+        platform: (json['platform'] as String?) ?? platform,
+        owner: (json['owner'] as String?) ?? '',
+        repo: (json['repo'] as String?) ?? '',
+        branch: (json['branch'] as String?) ?? 'main',
+        token: (json['token'] as String?) ?? '',
+        path: (json['path'] as String?) ?? kDefaultSyncPath,
+      );
+
+  RemoteRepo copyWith({
+    String? owner,
+    String? repo,
+    String? branch,
+    String? token,
+    String? path,
+  }) =>
+      RemoteRepo(
+        platform: platform,
+        owner: owner ?? this.owner,
+        repo: repo ?? this.repo,
+        branch: branch ?? this.branch,
+        token: token ?? this.token,
+        path: path ?? this.path,
+      );
+}
+
+class SyncResult {
+  final String label;
+  final bool ok;
+  final String message;
+  const SyncResult(this.label, this.ok, this.message);
+}
+
+/// 把一份 JSON 备份推到指定仓库（同路径覆盖）。
+Future<SyncResult> uploadBackup(
+  RemoteRepo repo,
+  String payload, {
+  String message = 'clippings backup',
+}) async {
+  if (!repo.isConfigured) return SyncResult(repo.label, false, '未配置仓库');
+
+  final branch = repo.branch.trim().isEmpty ? 'main' : repo.branch.trim();
+  final path = repo.path.trim().isEmpty ? kDefaultSyncPath : repo.path.trim();
+  final content = base64Encode(utf8.encode(payload));
+
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+  try {
+    return repo.platform == 'gitee'
+        ? await _uploadGitee(client, repo, content, branch, path, message)
+        : await _uploadGithub(client, repo, content, branch, path, message);
+  } on SocketException {
+    return SyncResult(repo.label, false, '连不上网络');
+  } on HttpException catch (error) {
+    return SyncResult(repo.label, false, '网络出错：${error.message}');
+  } catch (error) {
+    return SyncResult(repo.label, false, '同步失败：$error');
+  } finally {
+    client.close(force: true);
+  }
+}
+
+String _encodePath(String path) =>
+    path.split('/').where((seg) => seg.isNotEmpty).map(Uri.encodeComponent).join('/');
+
+String _describe(int status, String body) {
+  switch (status) {
+    case 401:
+      return 'Token 无效或已过期';
+    case 403:
+      return 'Token 没有写入权限';
+    case 404:
+      return '仓库或分支不存在（私有库要确认 token 有 repo 权限）';
+    case 413:
+    case 422:
+      return '仓库拒绝了这次提交，可能内容太大或分支受保护';
+    default:
+      final trimmed = body.trim();
+      final brief = trimmed.length > 120 ? '${trimmed.substring(0, 120)}…' : trimmed;
+      return 'HTTP $status${brief.isEmpty ? '' : '：$brief'}';
+  }
+}
+
+Future<String?> _githubSha(HttpClient client, RemoteRepo repo, String branch, String path) async {
+  final uri = Uri.parse(
+    'https://api.github.com/repos/${repo.owner.trim()}/${repo.repo.trim()}/contents/${_encodePath(path)}',
+  ).replace(queryParameters: {'ref': branch});
+  final request = await client.getUrl(uri);
+  request.headers.set('Authorization', 'Bearer ${repo.token.trim()}');
+  request.headers.set('Accept', 'application/vnd.github+json');
+  request.headers.set('User-Agent', 'clippings-app');
+  final response = await request.close();
+  final body = await response.transform(utf8.decoder).join();
+  if (response.statusCode == 200) {
+    final map = jsonDecode(body) as Map<String, dynamic>;
+    return map['sha'] as String?;
+  }
+  if (response.statusCode == 404) return null;
+  throw _SyncError(_describe(response.statusCode, body));
+}
+
+Future<SyncResult> _uploadGithub(
+  HttpClient client,
+  RemoteRepo repo,
+  String content,
+  String branch,
+  String path,
+  String message,
+) async {
+  String? sha;
+  try {
+    sha = await _githubSha(client, repo, branch, path);
+  } on _SyncError catch (error) {
+    return SyncResult(repo.label, false, error.message);
+  }
+
+  final uri = Uri.parse(
+    'https://api.github.com/repos/${repo.owner.trim()}/${repo.repo.trim()}/contents/${_encodePath(path)}',
+  );
+  final request = await client.putUrl(uri);
+  request.headers.set('Authorization', 'Bearer ${repo.token.trim()}');
+  request.headers.set('Accept', 'application/vnd.github+json');
+  request.headers.set('User-Agent', 'clippings-app');
+  request.headers.contentType = ContentType.json;
+  request.write(jsonEncode({
+    'message': message,
+    'content': content,
+    'branch': branch,
+    if (sha != null) 'sha': sha,
+  }));
+
+  final response = await request.close();
+  final body = await response.transform(utf8.decoder).join();
+  if (response.statusCode == 200 || response.statusCode == 201) {
+    return SyncResult(repo.label, true, '已同步到 ${repo.summary}');
+  }
+  return SyncResult(repo.label, false, _describe(response.statusCode, body));
+}
+
+Future<SyncResult> _uploadGitee(
+  HttpClient client,
+  RemoteRepo repo,
+  String content,
+  String branch,
+  String path,
+  String message,
+) async {
+  final token = repo.token.trim();
+  final base =
+      'https://gitee.com/api/v5/repos/${repo.owner.trim()}/${repo.repo.trim()}/contents/${_encodePath(path)}';
+
+  String? sha;
+  final getUri = Uri.parse(base).replace(queryParameters: {
+    'access_token': token,
+    'ref': branch,
+  });
+  final getRequest = await client.getUrl(getUri);
+  getRequest.headers.set('Accept', 'application/json');
+  final getResponse = await getRequest.close();
+  final getBody = await getResponse.transform(utf8.decoder).join();
+  if (getResponse.statusCode == 200) {
+    final map = jsonDecode(getBody) as Map<String, dynamic>;
+    sha = map['sha'] as String?;
+  } else if (getResponse.statusCode != 404) {
+    return SyncResult(repo.label, false, _describe(getResponse.statusCode, getBody));
+  }
+
+  final request = await client.postUrl(Uri.parse(base));
+  request.headers.contentType = ContentType.json;
+  request.write(jsonEncode({
+    'access_token': token,
+    'content': content,
+    'message': message,
+    'branch': branch,
+    if (sha != null) 'sha': sha,
+  }));
+
+  final response = await request.close();
+  final body = await response.transform(utf8.decoder).join();
+  if (response.statusCode == 200 || response.statusCode == 201) {
+    return SyncResult(repo.label, true, '已同步到 ${repo.summary}');
+  }
+  return SyncResult(repo.label, false, _describe(response.statusCode, body));
+}
+
+class _SyncError implements Exception {
+  final String message;
+  const _SyncError(this.message);
+}
