@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:clippings/backup.dart';
 import 'package:clippings/core.dart';
 import 'package:clippings/models.dart';
+import 'package:clippings/sync_diff.dart';
 import 'package:clippings/zip.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -680,6 +681,59 @@ void main() {
       final content = parseSyncPayload('{"app":"clippings"}');
       expect(content.clipCount, 0);
       expect(content.tagCount, 0);
+    });
+  });
+
+  group('云端对比', () {
+    Clip make(String id, String title) => Clip(
+          id: id,
+          type: ClipType.text,
+          title: title,
+          summary: '',
+          source: '',
+          url: '',
+          domain: '',
+          tags: const [],
+          createdAt: DateTime(2026, 12, 8, 10),
+        );
+
+    test('分出新增 / 内容不同 / 仅本地 / 一致', () {
+      final diff = compareClips(
+        [make('a', 'A'), make('b', 'B 改'), make('c', 'C')],
+        [make('a', 'A'), make('b', 'B'), make('d', 'D')],
+      );
+      expect(diff.remoteOnly.map((clip) => clip.id), ['d']);
+      expect(diff.changed.map((clip) => clip.id), ['b']);
+      expect(diff.localOnly.map((clip) => clip.id), ['c']);
+      expect(diff.sameCount, 1);
+      expect(diff.remoteTotal, 3);
+      expect(diff.identical, isFalse);
+    });
+
+    test('完全一致时 identical 为真', () {
+      final diff = compareClips([make('a', 'A')], [make('a', 'A')]);
+      expect(diff.identical, isTrue);
+      expect(diff.sameCount, 1);
+    });
+
+    test('标签顺序不同不算改动', () {
+      Clip taggy(String id, List<String> tags) => Clip(
+            id: id,
+            type: ClipType.text,
+            title: 'T',
+            summary: '',
+            source: '',
+            url: '',
+            domain: '',
+            tags: tags,
+            createdAt: DateTime(2026, 12, 8, 10),
+          );
+      final diff = compareClips(
+        [taggy('a', ['设计', '工具'])],
+        [taggy('a', ['工具', '设计'])],
+      );
+      expect(diff.changed, isEmpty);
+      expect(diff.sameCount, 1);
     });
   });
 }

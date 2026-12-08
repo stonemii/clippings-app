@@ -286,7 +286,7 @@ class _ExportPageState extends State<ExportPage> {
     }
   }
 
-  /// 从远程把备份合并回本地（不覆盖本地，按 id 去重）
+  /// 从远程拉回：先比对差异，再让用户决定怎么合并
   Future<void> _pullFromCloud() async {
     final store = ClipStore.instance;
     if (!store.hasRemoteRepo) {
@@ -295,19 +295,115 @@ class _ExportPageState extends State<ExportPage> {
     }
     setState(() => _syncing = true);
     try {
-      final results = await store.pullFromRemotes();
+      final (preview, error) = await store.previewPull();
       if (!mounted) return;
-      final failed = results.where((result) => !result.ok).toList();
-      if (failed.isEmpty) {
-        showToast(context, results.first.message);
-      } else {
-        showToast(context, '${failed.first.label}：${failed.first.message}');
+      if (preview == null) {
+        showToast(context, error ?? '读取失败');
+        return;
       }
+      final choice = await _showPullDiff(preview);
+      if (choice == null || !mounted) return;
+      final total = await store.applyPull(preview, replace: choice == 'replace');
+      if (!mounted) return;
+      showToast(
+        context,
+        choice == 'replace' ? '已用远程覆盖本地，共 $total 条' : '已补入远程新增，当前共 $total 条',
+      );
     } catch (error) {
       if (mounted) showToast(context, '更新失败：$error');
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
+  }
+
+  Future<String?> _showPullDiff(PullPreview preview) {
+    final c = context.colors;
+    final diff = preview.diff;
+    final newTitles = diff.remoteOnly.take(5).map((clip) => '· ${clip.title}').join('\n');
+    final localCount = ClipStore.instance.clips.length;
+
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          '${preview.repo.label} 与本地对比',
+          style: const TextStyle(fontSize: 16),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '远程 ${diff.remoteTotal} 条 · 本地 $localCount 条',
+                style: TextStyle(fontSize: 12, color: c.sub),
+              ),
+              const SizedBox(height: 10),
+              _diffRow('远程新增', '${diff.remoteOnly.length} 条', '本地没有，加进来'),
+              _diffRow('内容不同', '${diff.changed.length} 条', '两边都有，内容不一样'),
+              _diffRow('只在本地', '${diff.localOnly.length} 条', '远程没有，本地留着'),
+              _diffRow('完全一致', '${diff.sameCount} 条', '不用动'),
+              if (newTitles.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text('新增内容包括：', style: TextStyle(fontSize: 12, color: c.ink)),
+                const SizedBox(height: 4),
+                Text(newTitles, style: TextStyle(fontSize: 11, height: 1.5, color: c.sub)),
+                if (diff.remoteOnly.length > 5)
+                  Text(
+                    '等 ${diff.remoteOnly.length} 条',
+                    style: TextStyle(fontSize: 11, color: c.weak),
+                  ),
+              ],
+              if (diff.changed.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '选「覆盖」会把这 ${diff.changed.length} 条的本地修改换成远程版本。',
+                  style: TextStyle(fontSize: 11, height: 1.5, color: c.accent),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          if (!diff.identical)
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop('merge'),
+              child: const Text('只补远程新增'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop('replace'),
+            child: const Text('用远程覆盖本地'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _diffRow(String title, String count, String note) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 68,
+            child: Text(title, style: TextStyle(fontSize: 12, color: c.ink)),
+          ),
+          Text(
+            count,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.ink),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(note, style: TextStyle(fontSize: 11, color: c.weak)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override

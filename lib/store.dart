@@ -12,7 +12,21 @@ import 'bridge.dart';
 import 'core.dart';
 import 'models.dart';
 import 'sync.dart';
+import 'sync_diff.dart';
 import 'zip.dart';
+
+/// 一次「从远程更新到本地」的预演结果：还没落盘，等用户确认
+class PullPreview {
+  final RemoteRepo repo;
+  final BackupContent content;
+  final ClipDiff diff;
+
+  const PullPreview({
+    required this.repo,
+    required this.content,
+    required this.diff,
+  });
+}
 
 class AppStats {
   final int total;
@@ -314,28 +328,41 @@ class ClipStore extends ChangeNotifier {
     return results;
   }
 
-  /// 从远程把备份合并回本地：不覆盖，按 id 去重
-  Future<List<SyncResult>> pullFromRemotes() async {
-    final results = <SyncResult>[];
+  /// 下载远程备份并与本地对比，不落盘。返回 (预演, 错误原因)。
+  Future<(PullPreview?, String?)> previewPull() async {
     for (final repo in [_githubRepo, _giteeRepo]) {
       if (!repo.isConfigured) continue;
       final (payload, error) = await downloadBackup(repo);
-      if (payload == null) {
-        results.add(SyncResult(repo.label, false, error ?? '读取失败'));
-        continue;
-      }
+      if (payload == null) return (null, error ?? '读取失败');
       try {
         final content = parseSyncPayload(payload);
-        final total = await applyBackup(content, replace: false);
-        results.add(SyncResult(repo.label, true, '已合并 ${content.clipCount} 条，当前共 $total 条'));
+        final diff = compareClips(_clips, content.clips);
+        return (PullPreview(repo: repo, content: content, diff: diff), null);
       } catch (error) {
-        results.add(SyncResult(repo.label, false, '备份解析失败：$error'));
+        return (null, '备份解析失败：$error');
       }
     }
-    if (results.isEmpty) {
-      results.add(const SyncResult('云端', false, '还没有配置同步仓库'));
-    }
-    return results;
+    return (null, '还没有配置同步仓库');
+  }
+
+  /// 应用预演结果。
+  /// [replace] 为 true 时用远程整体覆盖本地；false 时只补远程新增，本地已有的（包括改过的）一律保留。
+  Future<int> applyPull(PullPreview preview, {required bool replace}) async {
+    if (replace) return applyBackup(preview.content, replace: true);
+
+    final localIds = {for (final clip in _clips) clip.id};
+    final onlyNew = preview.content.clips
+        .where((clip) => !localIds.contains(clip.id))
+        .toList();
+    if (onlyNew.isEmpty) return _clips.length;
+
+    final content = BackupContent(
+      manifest: preview.content.manifest,
+      clips: onlyNew,
+      tags: preview.content.tags,
+      images: const {},
+    );
+    return applyBackup(content, replace: false);
   }
 
   /* ------------------------------ clips ------------------------------ */
