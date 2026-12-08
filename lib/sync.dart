@@ -205,42 +205,69 @@ Future<SyncResult> _uploadGitee(
   final base =
       'https://gitee.com/api/v5/repos/${repo.owner.trim()}/${repo.repo.trim()}/contents/${_encodePath(path)}';
 
-  String? sha;
-  final getUri = Uri.parse(base).replace(queryParameters: {
-    'access_token': token,
-    'ref': branch,
-  });
-  final getRequest = await client.getUrl(getUri);
-  getRequest.headers.set('Accept', 'application/json');
-  final getResponse = await getRequest.close();
-  final getBody = await getResponse.transform(utf8.decoder).join();
-  if (getResponse.statusCode == 200) {
-    final decoded = jsonDecode(getBody);
-    // 注意：Gitee 在文件不存在时返回 [] + 200，而不是 404。
-    // 这里必须兼容 List，否则会抛 type cast 错误。
-    if (decoded is Map<String, dynamic>) {
-      sha = decoded['sha'] as String?;
+  Future<String?> fetchSha() async {
+    final getUri = Uri.parse(base).replace(queryParameters: {
+      'access_token': token,
+      'ref': branch,
+    });
+    final request = await client.getUrl(getUri);
+    request.headers.set('Accept', 'application/json');
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) {
+      throw _SyncError(_describe(response.statusCode, body));
     }
-  } else if (getResponse.statusCode != 404) {
-    return SyncResult(repo.label, false, _describe(getResponse.statusCode, getBody));
+    final decoded = jsonDecode(body);
+    // Gitee 在文件不存在时返回 [] + 200（不是 404），这里必须兼容 List。
+    if (decoded is Map<String, dynamic>) return decoded['sha'] as String?;
+    return null;
   }
 
-  final request = await client.postUrl(Uri.parse(base));
-  request.headers.contentType = ContentType.json;
-  request.write(jsonEncode({
-    'access_token': token,
-    'content': content,
-    'message': message,
-    'branch': branch,
-    if (sha != null) 'sha': sha,
-  }));
-
-  final response = await request.close();
-  final body = await response.transform(utf8.decoder).join();
-  if (response.statusCode == 200 || response.statusCode == 201) {
-    return SyncResult(repo.label, true, '已同步到 ${repo.summary}');
+  /// 返回 (结果, 是否提示「文件已存在」)
+  Future<(SyncResult, bool)> push(String? sha) async {
+    // Gitee 的规则：新建用 POST，更新必须用 PUT + sha；用 POST 更新会报「文件名已存在」。
+    final endpoint = Uri.parse(base);
+    final request = sha == null ? await client.postUrl(endpoint) : await client.putUrl(endpoint);
+    request.headers.contentType = ContentType.json;
+    request.write(jsonEncode({
+      'access_token': token,
+      'content': content,
+      'message': message,
+      'branch': branch,
+      if (sha != null) 'sha': sha,
+    }));
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return (SyncResult(repo.label, true, '已同步到 ${repo.summary}'), false);
+    }
+    final lowered = body.toLowerCase();
+    final exists = body.contains('已存在') || lowered.contains('exist');
+    return (SyncResult(repo.label, false, _describe(response.statusCode, body)), exists);
   }
-  return SyncResult(repo.label, false, _describe(response.statusCode, body));
+
+  String? sha;
+  try {
+    sha = await fetchSha();
+  } on _SyncError catch (error) {
+    return SyncResult(repo.label, false, error.message);
+  }
+
+  var (result, exists) = await push(sha);
+  // Gitee 偶尔会先返回 [] 拿不到 sha，POST 就报「文件名已存在」。
+  // 这里重新取一次 sha 再推，自愈这个时序问题。
+  if (!result.ok && exists && sha == null) {
+    try {
+      final retrySha = await fetchSha();
+      if (retrySha != null) {
+        (result, _) = await push(retrySha);
+      }
+    } on _SyncError catch (_) {
+      // 重试失败就保留第一次的错误信息
+    }
+  }
+  return result;
 }
 
 class _SyncError implements Exception {

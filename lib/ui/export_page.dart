@@ -131,6 +131,22 @@ class _ExportPageState extends State<ExportPage> {
     });
   }
 
+  /// 全选所有日期：只把当前标签筛选下可见的条目加进来
+  void _toggleAllDates(List<ExportDateGroup> groups) {
+    final allSelected = groups.every((group) => _selectedKeys.contains(group.key));
+    setState(() {
+      if (allSelected) {
+        _selectedKeys.clear();
+        _pickedIds.clear();
+      } else {
+        for (final group in groups) {
+          _selectedKeys.add(group.key);
+          _pickedIds.addAll(_visibleClips(group).map((clip) => clip.id));
+        }
+      }
+    });
+  }
+
   void _toggleFilterTag(String name) {
     setState(() {
       if (_filterTags.contains(name)) {
@@ -283,6 +299,8 @@ class _ExportPageState extends State<ExportPage> {
           final groups = groupByExportDate(store.clips);
           _syncSelection(groups);
 
+          final allDatesSelected =
+              groups.isNotEmpty && groups.every((group) => _selectedKeys.contains(group.key));
           final selectedGroups = groups.where((group) => _selectedKeys.contains(group.key)).toList();
           // 只有当前筛选下还有内容的日期才值得展示
           final visibleGroups = [
@@ -336,6 +354,32 @@ class _ExportPageState extends State<ExportPage> {
                           ? null
                           : '已选 ${_selectedKeys.length} 天 / 共 ${groups.length} 天',
                     ),
+                    if (groups.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => _toggleAllDates(groups),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              minimumSize: const Size(0, 30),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            icon: Icon(
+                              allDatesSelected
+                                  ? Icons.check_circle_rounded
+                                  : Icons.done_all_rounded,
+                              size: 15,
+                            ),
+                            label: Text(
+                              allDatesSelected ? '取消全选' : '全选所有日期',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (groups.isEmpty)
                       const EmptyView(
                         icon: Icons.ios_share_rounded,
