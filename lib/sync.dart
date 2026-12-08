@@ -146,8 +146,10 @@ Future<String?> _githubSha(HttpClient client, RemoteRepo repo, String branch, St
   final response = await request.close();
   final body = await response.transform(utf8.decoder).join();
   if (response.statusCode == 200) {
-    final map = jsonDecode(body) as Map<String, dynamic>;
-    return map['sha'] as String?;
+    final decoded = jsonDecode(body);
+    // 目录或空结果时是 List，当作「文件还不存在」
+    if (decoded is Map<String, dynamic>) return decoded['sha'] as String?;
+    return null;
   }
   if (response.statusCode == 404) return null;
   throw _SyncError(_describe(response.statusCode, body));
@@ -213,8 +215,12 @@ Future<SyncResult> _uploadGitee(
   final getResponse = await getRequest.close();
   final getBody = await getResponse.transform(utf8.decoder).join();
   if (getResponse.statusCode == 200) {
-    final map = jsonDecode(getBody) as Map<String, dynamic>;
-    sha = map['sha'] as String?;
+    final decoded = jsonDecode(getBody);
+    // 注意：Gitee 在文件不存在时返回 [] + 200，而不是 404。
+    // 这里必须兼容 List，否则会抛 type cast 错误。
+    if (decoded is Map<String, dynamic>) {
+      sha = decoded['sha'] as String?;
+    }
   } else if (getResponse.statusCode != 404) {
     return SyncResult(repo.label, false, _describe(getResponse.statusCode, getBody));
   }
