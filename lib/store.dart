@@ -196,8 +196,14 @@ class ClipStore extends ChangeNotifier {
   bool _fetchMetadata = true;
 
   /// 云端备份仓库配置（token 只存本机）
+  /// Gitee 预填好仓库地址，用户只需要贴一次令牌
   RemoteRepo _githubRepo = const RemoteRepo(platform: 'github');
-  RemoteRepo _giteeRepo = const RemoteRepo(platform: 'gitee');
+  RemoteRepo _giteeRepo = const RemoteRepo(
+    platform: 'gitee',
+    owner: kDefaultGiteeOwner,
+    repo: kDefaultGiteeRepo,
+    branch: kDefaultGiteeBranch,
+  );
 
   String get themeMode => _themeMode;
 

@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../backup.dart';
 import '../bridge.dart';
@@ -146,7 +147,9 @@ class _SettingsPageState extends State<SettingsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '填自己的仓库和访问令牌。令牌只存在本机，不会上传到任何服务。',
+                platform == 'gitee'
+                    ? 'Gitee 仓库已预填，只需要贴一次访问令牌（可点右边图标从剪贴板读取）。令牌只存在本机。'
+                    : '填自己的仓库和访问令牌。令牌只存在本机，不会上传到任何服务。',
                 style: TextStyle(fontSize: 11, height: 1.6, color: c.sub),
               ),
               const SizedBox(height: 12),
@@ -169,7 +172,20 @@ class _SettingsPageState extends State<SettingsPage> {
               TextField(
                 controller: token,
                 obscureText: true,
-                decoration: const InputDecoration(labelText: '访问令牌 Token'),
+                decoration: InputDecoration(
+                  labelText: '访问令牌 Token',
+                  suffixIcon: IconButton(
+                    tooltip: '从剪贴板粘贴',
+                    icon: const Icon(Icons.content_paste_rounded, size: 18),
+                    onPressed: () async {
+                      final data = await Clipboard.getData(Clipboard.kTextPlain);
+                      final text = data?.text?.trim();
+                      if (text != null && text.isNotEmpty) {
+                        token.text = text;
+                      }
+                    },
+                  ),
+                ),
               ),
             ],
           ),

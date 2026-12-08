@@ -9,6 +9,11 @@ import 'dart:io';
 
 const String kDefaultSyncPath = 'clippings/backup.json';
 
+/// 预填的 Gitee 备份仓库（公开信息，token 不在这里）。
+const String kDefaultGiteeOwner = 'milay';
+const String kDefaultGiteeRepo = 'clippings-storage';
+const String kDefaultGiteeBranch = 'master';
+
 /// 一个远程仓库的配置。
 class RemoteRepo {
   final String platform; // 'github' | 'gitee'
@@ -33,9 +38,10 @@ class RemoteRepo {
   String get label => platform == 'gitee' ? 'Gitee' : 'GitHub';
 
   String get summary {
-    if (!isConfigured) return '未配置';
+    if (owner.trim().isEmpty || repo.trim().isEmpty) return '未配置';
     final b = branch.trim().isEmpty ? 'main' : branch.trim();
-    return '${owner.trim()}/${repo.trim()} · $b';
+    final base = '${owner.trim()}/${repo.trim()} · $b';
+    return token.trim().isEmpty ? '$base · 待填令牌' : base;
   }
 
   Map<String, dynamic> toJson() => {
