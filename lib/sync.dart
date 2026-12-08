@@ -270,6 +270,68 @@ Future<SyncResult> _uploadGitee(
   return result;
 }
 
+/// 从仓库读回备份 JSON。成功返回 (内容, null)，失败返回 (null, 原因)。
+Future<(String?, String?)> downloadBackup(RemoteRepo repo) async {
+  if (!repo.isConfigured) return (null, '未配置仓库');
+  final branch = repo.branch.trim().isEmpty ? 'main' : repo.branch.trim();
+  final path = repo.path.trim().isEmpty ? kDefaultSyncPath : repo.path.trim();
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+  try {
+    final encoded = await _downloadContent(client, repo, branch, path);
+    if (encoded == null) return (null, '远程还没有备份，先推送一次');
+    final cleaned = encoded.replaceAll(RegExp(r'\s'), '');
+    return (utf8.decode(base64Decode(cleaned)), null);
+  } on SocketException {
+    return (null, '连不上网络');
+  } on _SyncError catch (error) {
+    return (null, error.message);
+  } catch (error) {
+    return (null, '读取失败：$error');
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<String?> _downloadContent(
+  HttpClient client,
+  RemoteRepo repo,
+  String branch,
+  String path,
+) async {
+  if (repo.platform == 'gitee') {
+    final uri = Uri.parse(
+      'https://gitee.com/api/v5/repos/${repo.owner.trim()}/${repo.repo.trim()}/contents/${_encodePath(path)}',
+    ).replace(queryParameters: {
+      'access_token': repo.token.trim(),
+      'ref': branch,
+    });
+    final request = await client.getUrl(uri);
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) throw _SyncError(_describe(response.statusCode, body));
+    final decoded = jsonDecode(body);
+    // 文件不存在时 Gitee 返回 []，当作「还没有备份」
+    if (decoded is Map<String, dynamic>) return decoded['content'] as String?;
+    return null;
+  }
+
+  final uri = Uri.parse(
+    'https://api.github.com/repos/${repo.owner.trim()}/${repo.repo.trim()}/contents/${_encodePath(path)}',
+  ).replace(queryParameters: {'ref': branch});
+  final request = await client.getUrl(uri);
+  request.headers.set('Authorization', 'Bearer ${repo.token.trim()}');
+  request.headers.set('Accept', 'application/vnd.github+json');
+  request.headers.set('User-Agent', 'clippings-app');
+  final response = await request.close();
+  final body = await response.transform(utf8.decoder).join();
+  if (response.statusCode == 404) return null;
+  if (response.statusCode != 200) throw _SyncError(_describe(response.statusCode, body));
+  final decoded = jsonDecode(body);
+  if (decoded is Map<String, dynamic>) return decoded['content'] as String?;
+  return null;
+}
+
 class _SyncError implements Exception {
   final String message;
   const _SyncError(this.message);

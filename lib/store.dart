@@ -85,6 +85,7 @@ class ClipStore extends ChangeNotifier {
       await Directory('$_dir/images').create(recursive: true);
       await Directory('$_dir/exports').create(recursive: true);
       await _load();
+      await _ensureFixedTag();
       // 注意：只判「列表为空」会在「用户主动清空后重启」时把示例数据种回来，
       // 所以必须同时满足「没种过」。
       if (shouldSeedDemo(hasClips: _clips.isNotEmpty, demoSeeded: _demoSeeded)) {
@@ -313,6 +314,30 @@ class ClipStore extends ChangeNotifier {
     return results;
   }
 
+  /// 从远程把备份合并回本地：不覆盖，按 id 去重
+  Future<List<SyncResult>> pullFromRemotes() async {
+    final results = <SyncResult>[];
+    for (final repo in [_githubRepo, _giteeRepo]) {
+      if (!repo.isConfigured) continue;
+      final (payload, error) = await downloadBackup(repo);
+      if (payload == null) {
+        results.add(SyncResult(repo.label, false, error ?? '读取失败'));
+        continue;
+      }
+      try {
+        final content = parseSyncPayload(payload);
+        final total = await applyBackup(content, replace: false);
+        results.add(SyncResult(repo.label, true, '已合并 ${content.clipCount} 条，当前共 $total 条'));
+      } catch (error) {
+        results.add(SyncResult(repo.label, false, '备份解析失败：$error'));
+      }
+    }
+    if (results.isEmpty) {
+      results.add(const SyncResult('云端', false, '还没有配置同步仓库'));
+    }
+    return results;
+  }
+
   /* ------------------------------ clips ------------------------------ */
 
   Future<void> addClip(Clip clip) async {
@@ -399,6 +424,8 @@ class ClipStore extends ChangeNotifier {
   }
 
   Future<void> renameTag(String from, String to) async {
+    // 固定标签不允许改名
+    if (from == kFixedDoneTag) return;
     final target = to.trim();
     if (target.isEmpty || from == target) return;
     for (var i = 0; i < _clips.length; i++) {
@@ -413,7 +440,16 @@ class ClipStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 固定标签「已完成」始终存在，老库升级时自动补上
+  Future<void> _ensureFixedTag() async {
+    if (_tags.any((tag) => tag.name == kFixedDoneTag)) return;
+    _tags.add(const AppTag(name: kFixedDoneTag));
+    await _persistTags();
+  }
+
   Future<void> deleteTag(String name) async {
+    // 固定标签不允许删除
+    if (name == kFixedDoneTag) return;
     for (var i = 0; i < _clips.length; i++) {
       final clip = _clips[i];
       if (!clip.tags.contains(name)) continue;

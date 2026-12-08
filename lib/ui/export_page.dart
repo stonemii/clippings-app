@@ -286,9 +286,35 @@ class _ExportPageState extends State<ExportPage> {
     }
   }
 
+  /// 从远程把备份合并回本地（不覆盖本地，按 id 去重）
+  Future<void> _pullFromCloud() async {
+    final store = ClipStore.instance;
+    if (!store.hasRemoteRepo) {
+      showToast(context, '还没配置同步仓库，去「设置 → 云端同步」填一下');
+      return;
+    }
+    setState(() => _syncing = true);
+    try {
+      final results = await store.pullFromRemotes();
+      if (!mounted) return;
+      final failed = results.where((result) => !result.ok).toList();
+      if (failed.isEmpty) {
+        showToast(context, results.first.message);
+      } else {
+        showToast(context, '${failed.first.label}：${failed.first.message}');
+      }
+    } catch (error) {
+      if (mounted) showToast(context, '更新失败：$error');
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final accentFg =
+        Theme.of(context).brightness == Brightness.dark ? const Color(0xFF151917) : Colors.white;
     final store = ClipStore.instance;
 
     return Scaffold(
@@ -325,21 +351,58 @@ class _ExportPageState extends State<ExportPage> {
                     PageHeader(
                       eyebrow: '批量导出',
                       title: '导出内容',
-                      action: FilledButton.icon(
-                        onPressed: _syncing ? null : _syncToCloud,
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(78, 34),
+                      action: PopupMenuButton<String>(
+                        enabled: !_syncing,
+                        onSelected: (value) {
+                          if (value == 'pull') {
+                            _pullFromCloud();
+                          } else {
+                            _syncToCloud();
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: 'pull',
+                            child: Text('从远程更新到本地', style: TextStyle(fontSize: 13)),
+                          ),
+                          PopupMenuItem(
+                            value: 'push',
+                            child: Text('推送到远程', style: TextStyle(fontSize: 13)),
+                          ),
+                        ],
+                        child: Container(
+                          height: 34,
                           padding: const EdgeInsets.symmetric(horizontal: 14),
-                          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          decoration: BoxDecoration(
+                            color: c.accent,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_syncing)
+                                SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: accentFg,
+                                  ),
+                                )
+                              else
+                                Icon(Icons.sync_rounded, size: 16, color: accentFg),
+                              const SizedBox(width: 6),
+                              Text(
+                                '同步',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: accentFg,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        icon: _syncing
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.sync_rounded, size: 16),
-                        label: const Text('同步'),
                       ),
                     ),
                     const SizedBox(height: 4),

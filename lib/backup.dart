@@ -67,6 +67,32 @@ class BackupContent {
   int get imageCount => images.length;
 }
 
+/// 解析云端同步用的 JSON（结构数据，无图片二进制）。
+/// 与 zip 备份的 schema 不同，是 `buildSyncPayload` 生成的那份。
+BackupContent parseSyncPayload(String raw) {
+  final map = jsonDecode(raw) as Map<String, dynamic>;
+  final clips = (map['clips'] as List<dynamic>? ?? const [])
+      .map((item) => Clip.fromJson(item as Map<String, dynamic>))
+      .toList();
+  final tags = (map['tags'] as List<dynamic>? ?? const [])
+      .map((item) => AppTag.fromJson(item as Map<String, dynamic>))
+      .toList();
+  final exportedAt =
+      DateTime.tryParse(map['exportedAt'] as String? ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+  return BackupContent(
+    manifest: BackupManifest(
+      schema: backupSchema,
+      exportedAt: exportedAt,
+      clipCount: clips.length,
+      tagCount: tags.length,
+      imageCount: 0,
+    ),
+    clips: clips,
+    tags: tags,
+    images: const {},
+  );
+}
+
 /// 打包成 zip 条目（不含文件 I/O）
 List<ZipEntry> buildBackupEntries({
   required List<Clip> clips,

@@ -295,35 +295,17 @@ class _PastePageState extends State<PastePage> {
     });
   }
 
-  /// 新增标签：落到标签管理里，顺手选中
+  /// 从已有标签里挑（新建标签请去「标签管理」）
   Future<void> _addTag() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('新增标签', style: TextStyle(fontSize: 16)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '例如：效率工具'),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('添加'),
-          ),
-        ],
-      ),
-    );
-    final trimmed = (name ?? '').trim();
-    if (trimmed.isEmpty || _draft == null) return;
-    await ClipStore.instance.ensureTags([trimmed]);
-    if (!mounted || _draft == null) return;
-    if (!_draft!.tags.contains(trimmed)) {
-      setState(() => _draft!.tags.add(trimmed));
-    }
+    final draft = _draft;
+    if (draft == null) return;
+    final picked = await showTagPicker(context, selected: draft.tags);
+    if (picked == null || !mounted) return;
+    setState(() {
+      draft.tags
+        ..clear()
+        ..addAll(picked);
+    });
   }
 
   @override

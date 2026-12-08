@@ -115,31 +115,13 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> _addTag() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('新增标签', style: TextStyle(fontSize: 16)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '例如：效率工具'),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('添加'),
-          ),
-        ],
-      ),
-    );
-    final trimmed = (name ?? '').trim();
-    if (trimmed.isEmpty) return;
-    await ClipStore.instance.ensureTags([trimmed]);
-    if (!mounted || _tags.contains(trimmed)) return;
-    setState(() => _tags.add(trimmed));
+    final picked = await showTagPicker(context, selected: _tags);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _tags
+        ..clear()
+        ..addAll(picked);
+    });
   }
 
   Future<void> _save() async {

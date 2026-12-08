@@ -45,36 +45,9 @@ class DetailPage extends StatelessWidget {
   }
 
   Future<void> _addTag(BuildContext context, Clip clip) async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('添加标签', style: TextStyle(fontSize: 16)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '支持用逗号分隔多个'),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('添加'),
-          ),
-        ],
-      ),
-    );
-    final raw = (name ?? '').trim();
-    if (raw.isEmpty) return;
-    final added = raw
-        .split(RegExp(r'[,，\s]+'))
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-    final next = <String>{...clip.tags, ...added}.toList();
-    await ClipStore.instance.updateClip(clip.copyWith(tags: next));
-    await ClipStore.instance.ensureTags(added);
+    final picked = await showTagPicker(context, selected: clip.tags);
+    if (picked == null) return;
+    await ClipStore.instance.updateClip(clip.copyWith(tags: picked));
     if (context.mounted) showToast(context, '标签已更新');
   }
 

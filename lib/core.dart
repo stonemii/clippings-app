@@ -255,6 +255,10 @@ String? defaultExportDateKey(List<ExportDateGroup> groups, {DateTime? now}) {
   return groups.first.key;
 }
 
+/// 固定标签：用来标记内容「已处理完」，不可改名、不可删除，
+/// 新标签只能在标签管理里创建。
+const String kFixedDoneTag = '已完成';
+
 /// 按标签筛选：空集合表示不限；选中多个标签时命中任意一个即可。
 ///
 /// 匹配是**严格相等**（只去掉首尾空格做规范化），不做子串模糊匹配：

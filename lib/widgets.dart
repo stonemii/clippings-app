@@ -193,6 +193,77 @@ class FilterChips extends StatelessWidget {
   }
 }
 
+/// 从已有标签里挑，不给新建入口。取消返回 null。
+/// 新标签统一在「标签管理」里建，避免每条内容都冒出野生标签。
+Future<List<String>?> showTagPicker(
+  BuildContext context, {
+  required List<String> selected,
+}) {
+  return showDialog<List<String>>(
+    context: context,
+    builder: (_) => _TagPickerDialog(selected: selected),
+  );
+}
+
+class _TagPickerDialog extends StatefulWidget {
+  final List<String> selected;
+
+  const _TagPickerDialog({required this.selected});
+
+  @override
+  State<_TagPickerDialog> createState() => _TagPickerDialogState();
+}
+
+class _TagPickerDialogState extends State<_TagPickerDialog> {
+  late final Set<String> _picked = {...widget.selected};
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final tags = ClipStore.instance.tags;
+
+    return AlertDialog(
+      title: const Text('选择标签', style: TextStyle(fontSize: 16)),
+      content: SizedBox(
+        width: 320,
+        child: tags.isEmpty
+            ? Text(
+                '还没有标签。先到「标签管理」里新建，再回来选。',
+                style: TextStyle(fontSize: 12, height: 1.7, color: c.sub),
+              )
+            : SingleChildScrollView(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final tag in tags)
+                      TagPill(
+                        label: _picked.contains(tag.name) ? '✓ ${tag.name}' : tag.name,
+                        ghost: !_picked.contains(tag.name),
+                        onTap: () {
+                          setState(() {
+                            if (!_picked.remove(tag.name)) _picked.add(tag.name);
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_picked.toList()),
+          child: const Text('确定'),
+        ),
+      ],
+    );
+  }
+}
+
 class PageHeader extends StatelessWidget {
   final String eyebrow;
   final String title;

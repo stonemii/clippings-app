@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:clippings/backup.dart';
 import 'package:clippings/core.dart';
 import 'package:clippings/models.dart';
 import 'package:clippings/zip.dart';
@@ -643,6 +644,42 @@ void main() {
 
     test('只有空白标签时视为不筛选', () {
       expect(filterClipsByTags(clips, {'  '}).length, 3);
+    });
+  });
+
+  group('云端备份解析', () {
+    test('同步载荷能被解析回内容与标签', () {
+      final clip = Clip(
+        id: 'c1',
+        type: ClipType.text,
+        title: '标题',
+        summary: '摘要',
+        source: '',
+        url: '',
+        domain: '',
+        tags: ['设计'],
+        createdAt: DateTime(2026, 12, 8, 10),
+      );
+      final raw = jsonEncode({
+        'app': 'clippings',
+        'formatVersion': 1,
+        'exportedAt': '2026-12-08T10:00:00.000',
+        'clips': [clip.toJson()],
+        'tags': [const AppTag(name: '设计').toJson()],
+        'settings': <String, dynamic>{},
+        'images': <String>[],
+      });
+      final content = parseSyncPayload(raw);
+      expect(content.clipCount, 1);
+      expect(content.clips.first.title, '标题');
+      expect(content.tagCount, 1);
+      expect(content.manifest.exportedAt, DateTime(2026, 12, 8, 10));
+    });
+
+    test('缺字段时按空处理，不抛异常', () {
+      final content = parseSyncPayload('{"app":"clippings"}');
+      expect(content.clipCount, 0);
+      expect(content.tagCount, 0);
     });
   });
 }

@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../core.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -149,6 +150,10 @@ class TagsPage extends StatelessWidget {
   }
 
   Future<void> _tagActions(BuildContext context, String name) async {
+    if (name == kFixedDoneTag) {
+      showToast(context, '「$kFixedDoneTag」是固定标签，不能改名或删除');
+      return;
+    }
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
