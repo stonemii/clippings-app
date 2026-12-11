@@ -295,11 +295,11 @@ class _PastePageState extends State<PastePage> {
     });
   }
 
-  /// 从已有标签里挑（新建标签请去「标签管理」）
+  /// 新增收藏时挑标签：可以从已有里选，也可以顺手新建一个
   Future<void> _addTag() async {
     final draft = _draft;
     if (draft == null) return;
-    final picked = await showTagPicker(context, selected: draft.tags);
+    final picked = await showTagPicker(context, selected: draft.tags, allowCreate: true);
     if (picked == null || !mounted) return;
     setState(() {
       draft.tags

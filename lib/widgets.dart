@@ -198,17 +198,21 @@ class FilterChips extends StatelessWidget {
 Future<List<String>?> showTagPicker(
   BuildContext context, {
   required List<String> selected,
+  bool allowCreate = false,
 }) {
   return showDialog<List<String>>(
     context: context,
-    builder: (_) => _TagPickerDialog(selected: selected),
+    builder: (_) => _TagPickerDialog(selected: selected, allowCreate: allowCreate),
   );
 }
 
 class _TagPickerDialog extends StatefulWidget {
   final List<String> selected;
 
-  const _TagPickerDialog({required this.selected});
+  /// 新增收藏时允许顺手建标签；给已有内容加标签时保持只能选已有
+  final bool allowCreate;
+
+  const _TagPickerDialog({required this.selected, this.allowCreate = false});
 
   @override
   State<_TagPickerDialog> createState() => _TagPickerDialogState();
@@ -216,6 +220,38 @@ class _TagPickerDialog extends StatefulWidget {
 
 class _TagPickerDialogState extends State<_TagPickerDialog> {
   late final Set<String> _picked = {...widget.selected};
+
+  /// 允许时：新建一个标签，落到标签管理里并顺手选中
+  Future<void> _createTag() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('新建标签', style: TextStyle(fontSize: 16)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '例如：设计灵感'),
+          onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('创建'),
+          ),
+        ],
+      ),
+    );
+    final trimmed = (name ?? '').trim();
+    if (trimmed.isEmpty || !mounted) return;
+    await ClipStore.instance.ensureTags([trimmed]);
+    if (!mounted) return;
+    setState(() => _picked.add(trimmed));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -226,12 +262,19 @@ class _TagPickerDialogState extends State<_TagPickerDialog> {
       title: const Text('选择标签', style: TextStyle(fontSize: 16)),
       content: SizedBox(
         width: 320,
-        child: tags.isEmpty
-            ? Text(
-                '还没有标签。先到「标签管理」里新建，再回来选。',
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (tags.isEmpty)
+              Text(
+                widget.allowCreate
+                    ? '还没有标签，点下面「新建标签」建一个。'
+                    : '还没有标签。先到「标签管理」里新建，再回来选。',
                 style: TextStyle(fontSize: 12, height: 1.7, color: c.sub),
               )
-            : SingleChildScrollView(
+            else
+              SingleChildScrollView(
                 child: Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -249,6 +292,22 @@ class _TagPickerDialogState extends State<_TagPickerDialog> {
                   ],
                 ),
               ),
+            if (widget.allowCreate)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: TextButton.icon(
+                  onPressed: _createTag,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('新建标签', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
