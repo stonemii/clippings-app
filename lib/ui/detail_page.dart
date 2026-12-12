@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../bridge.dart';
 import '../core.dart';
 import '../models.dart';
 import '../store.dart';
@@ -42,6 +43,14 @@ class DetailPage extends StatelessWidget {
         : '${clip.title}\n\n${clip.summary}'.trim();
     await Clipboard.setData(ClipboardData(text: payload));
     if (context.mounted) showToast(context, '已复制全文');
+  }
+
+  /// 调系统浏览器打开原文；打不开就把链接复制下来兜底
+  Future<void> _openLink(BuildContext context, String url) async {
+    final ok = await Bridge.openUrl(url);
+    if (ok) return;
+    await Clipboard.setData(ClipboardData(text: url));
+    if (context.mounted) showToast(context, '没有可用的浏览器，链接已复制');
   }
 
   Future<void> _addTag(BuildContext context, Clip clip) async {
@@ -174,25 +183,31 @@ class DetailPage extends StatelessWidget {
               ),
               if (clip.url.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: c.soft,
+                Material(
+                  color: c.soft,
+                  borderRadius: BorderRadius.circular(AppRadii.row),
+                  child: InkWell(
+                    onTap: () => _openLink(context, clip.url),
                     borderRadius: BorderRadius.circular(AppRadii.row),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.link_rounded, size: 18, color: c.accent),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          clip.url,
-                          style: TextStyle(fontSize: 12, color: c.accent),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Icon(Icons.link_rounded, size: 18, color: c.accent),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              clip.url,
+                              style: TextStyle(fontSize: 12, color: c.accent),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(Icons.open_in_new_rounded, size: 16, color: c.accent),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -210,6 +225,14 @@ class DetailPage extends StatelessWidget {
                 icon: const Icon(Icons.content_copy_rounded, size: 17),
                 label: const Text('复制全文'),
               ),
+              if (clip.url.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () => _openLink(context, clip.url),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                  label: const Text('打开原文'),
+                ),
+              ],
               const SizedBox(height: 10),
               TextButton.icon(
                 onPressed: () => _delete(context, clip),

@@ -81,6 +81,23 @@ class Bridge {
     }
   }
 
+  /// 用系统浏览器打开一个链接。没有协议头时按 https 补全。
+  static Future<bool> openUrl(String raw) async {
+    var url = raw.trim();
+    if (url.isEmpty) return false;
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'https://$url';
+    }
+    try {
+      final ok = await _channel.invokeMethod<bool>('openUrl', {'url': url});
+      return ok ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   /// 选备份文件的结果：把「取消」「文件太大」「出错」分开，界面才能说清楚
   static const String pickOk = 'ok';
   static const String pickCancelled = 'cancelled';

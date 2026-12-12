@@ -52,6 +52,15 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "openUrl" -> {
+                    val url = call.argument<String>("url")
+                    if (url.isNullOrEmpty()) {
+                        result.success(false)
+                    } else {
+                        result.success(openBrowser(url))
+                    }
+                }
+
                 "pickBackupFile" -> pickBackupFile(result)
 
                 else -> result.notImplemented()
@@ -60,6 +69,19 @@ class MainActivity : FlutterActivity() {
 
         // 冷启动：把启动它的分享 Intent 暂存起来，等 Dart 起来后自己来取
         collectShare(intent)
+    }
+
+    /** 用系统浏览器打开链接；设备上没有浏览器时返回 false */
+    private fun openBrowser(url: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
