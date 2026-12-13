@@ -23,8 +23,8 @@ class ExportPage extends StatefulWidget {
 }
 
 class _ExportPageState extends State<ExportPage> {
-  /// 当前正在查看的日期（YYYY-MM-DD）。点日期行切换，只影响下方列表，不改勾选
-  String? _activeDay;
+  /// 已展开的日期（YYYY-MM-DD）。点日期行在展开 / 收起之间切换，不改勾选
+  final Set<String> _expandedKeys = <String>{};
 
   /// 选中的标签。空集合表示不限标签；选中多个时命中任意一个即可
   final Set<String> _filterTags = <String>{};
@@ -40,18 +40,19 @@ class _ExportPageState extends State<ExportPage> {
   void _syncSelection(List<ExportDateGroup> groups) {
     if (!_initialized) {
       _initialized = true;
-      _activeDay = defaultExportDateKey(groups);
-      final group = _group(groups, _activeDay);
-      if (group != null) {
-        _pickedIds.addAll(group.clips.map((clip) => clip.id));
+      final key = defaultExportDateKey(groups);
+      if (key != null) {
+        _expandedKeys.add(key);
+        final group = _group(groups, key);
+        if (group != null) {
+          _pickedIds.addAll(group.clips.map((clip) => clip.id));
+        }
       }
       return;
     }
 
     final validKeys = groups.map((group) => group.key).toSet();
-    if (_activeDay != null && !validKeys.contains(_activeDay)) {
-      _activeDay = groups.isEmpty ? null : groups.first.key;
-    }
+    _expandedKeys.removeWhere((key) => !validKeys.contains(key));
 
     final validIds = <String>{
       for (final group in groups) ...group.clips.map((clip) => clip.id),
@@ -85,9 +86,68 @@ class _ExportPageState extends State<ExportPage> {
     ];
   }
 
-  /// 点日期行：只切换下方查看的日期，不改勾选
-  void _setActiveDay(String key) {
-    setState(() => _activeDay = key);
+  /// 点日期行：展开 / 收起当天的收藏，不改勾选
+  void _toggleExpanded(String key) {
+    setState(() {
+      if (!_expandedKeys.remove(key)) _expandedKeys.add(key);
+    });
+  }
+
+  /// 树形展开区：缩进显示当天的收藏，顶部带「全选这一天」
+  Widget _expandedArea(ExportDateGroup group) {
+    final c = context.colors;
+    final visible = _visibleClips(group);
+    if (visible.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 0, 10),
+        child: Text(
+          _filterTags.isEmpty ? '这一天没有内容' : '这一天没有带「${_filterTags.join(' / ')}」的内容',
+          style: TextStyle(fontSize: 11, height: 1.6, color: c.sub),
+        ),
+      );
+    }
+    final picked = visible.where((clip) => _pickedIds.contains(clip.id)).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 0, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (visible.length > 1)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _setGroupChecked(group),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: Icon(
+                  picked == visible.length
+                      ? Icons.check_circle_rounded
+                      : Icons.done_all_rounded,
+                  size: 15,
+                ),
+                label: Text(
+                  picked == visible.length ? '取消这一天' : '全选这一天',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+          for (final clip in visible)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ClipCard(
+                clip: clip,
+                selectable: true,
+                selected: _pickedIds.contains(clip.id),
+                onTap: () => _toggleClip(clip),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   /// 三态：true 全部选中 / null 部分选中 / false 未选
@@ -427,10 +487,6 @@ class _ExportPageState extends State<ExportPage> {
           final selectedCount = allVisible
               .where((clip) => _pickedIds.contains(clip.id))
               .length;
-          final activeGroup = _group(groups, _activeDay);
-          final activeClips = activeGroup == null ? const <Clip>[] : _visibleClips(activeGroup);
-          final activePicked =
-              activeClips.where((clip) => _pickedIds.contains(clip.id)).length;
 
           return SafeArea(
             bottom: false,
@@ -541,19 +597,21 @@ class _ExportPageState extends State<ExportPage> {
                         description: '先存几条收藏，再回来打包成 Markdown 或纯文本。',
                       )
                     else
-                      for (final group in groups)
+                      for (final group in groups) ...[
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.only(bottom: 8),
                           child: _DateRow(
                             label: group.label,
                             date: group.key,
                             count: _visibleClips(group).length,
                             checked: _groupCheckState(group),
-                            viewing: _activeDay == group.key,
-                            onTap: () => _setActiveDay(group.key),
+                            expanded: _expandedKeys.contains(group.key),
+                            onTap: () => _toggleExpanded(group.key),
                             onCheck: () => _setGroupChecked(group),
                           ),
                         ),
+                        if (_expandedKeys.contains(group.key)) _expandedArea(group),
+                      ],
                     if (store.tags.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       SectionHeader(
@@ -574,62 +632,6 @@ class _ExportPageState extends State<ExportPage> {
                         ],
                       ),
                     ],
-                    if (activeGroup != null && activeClips.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(
-                          '这一天没有带「${_filterTags.join(' / ')}」的内容，换个标签或取消筛选试试。',
-                          style: TextStyle(fontSize: 12, height: 1.7, color: c.sub),
-                        ),
-                      ),
-                    if (activeGroup != null && activeClips.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      SectionHeader(
-                        title: '${activeGroup.label} 的内容',
-                        trailing: '$activePicked / ${activeClips.length} 条',
-                      ),
-                      if (activeClips.length > 1)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => _setGroupChecked(activeGroup),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              minimumSize: const Size(0, 30),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: Icon(
-                              activePicked == activeClips.length
-                                  ? Icons.check_circle_rounded
-                                  : Icons.done_all_rounded,
-                              size: 15,
-                            ),
-                            label: Text(
-                              activePicked == activeClips.length ? '取消这一天' : '全选这一天',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        ),
-                      for (final clip in activeClips)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: ClipCard(
-                            clip: clip,
-                            selectable: true,
-                            selected: _pickedIds.contains(clip.id),
-                            onTap: () => _toggleClip(clip),
-                          ),
-                        ),
-                    ],
-                    if (activeGroup == null && groups.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(
-                          '点上面的日期，看看当天存了什么。',
-                          style: TextStyle(fontSize: 12, height: 1.7, color: c.sub),
-                        ),
-                      ),
                     const SectionHeader(title: '导出格式'),
                     Row(
                       children: [
@@ -727,13 +729,13 @@ class _ExportPageState extends State<ExportPage> {
   }
 }
 
-/// 日期行：左边勾选框（三态：全选 / 部分 / 未选），点行本身只切换「查看哪一天」
+/// 日期节点：左边三态勾选框，点行本身展开 / 收起当天的收藏（树形分支）
 class _DateRow extends StatelessWidget {
   final String label;
   final String date;
   final int count;
   final bool? checked;
-  final bool viewing;
+  final bool expanded;
   final VoidCallback onTap;
   final VoidCallback onCheck;
 
@@ -742,7 +744,7 @@ class _DateRow extends StatelessWidget {
     required this.date,
     required this.count,
     required this.checked,
-    required this.viewing,
+    required this.expanded,
     required this.onTap,
     required this.onCheck,
   });
@@ -750,11 +752,9 @@ class _DateRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accentFg = isDark ? const Color(0xFF151917) : Colors.white;
 
     return Material(
-      color: viewing ? c.accentSoft : c.card,
+      color: expanded ? c.accentSoft : c.card,
       borderRadius: BorderRadius.circular(AppRadii.row),
       child: InkWell(
         onTap: onTap,
@@ -763,7 +763,7 @@ class _DateRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadii.row),
-            border: Border.all(color: viewing ? c.accent : c.line, width: viewing ? 1.4 : 1),
+            border: Border.all(color: expanded ? c.accent : c.line, width: expanded ? 1.4 : 1),
           ),
           child: Row(
             children: [
@@ -788,22 +788,13 @@ class _DateRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (viewing)
-                Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: c.accent,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '查看中',
-                    style: TextStyle(fontSize: 10, color: accentFg, fontWeight: FontWeight.w600),
-                  ),
-                ),
               Text('$count 条', style: TextStyle(fontSize: 11, color: c.sub)),
-              const SizedBox(width: 6),
-              Icon(Icons.chevron_right_rounded, size: 18, color: c.weak),
+              const SizedBox(width: 4),
+              AnimatedRotation(
+                turns: expanded ? 0.5 : 0,
+                duration: const Duration(milliseconds: 160),
+                child: Icon(Icons.expand_more_rounded, size: 20, color: c.weak),
+              ),
             ],
           ),
         ),
