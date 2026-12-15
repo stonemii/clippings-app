@@ -21,10 +21,14 @@ class PullPreview {
   final BackupContent content;
   final ClipDiff diff;
 
+  /// 远端一共有多少个日期文件（YYYY-MM-DD.json）
+  final int dayCount;
+
   const PullPreview({
     required this.repo,
     required this.content,
     required this.diff,
+    this.dayCount = 0,
   });
 }
 
@@ -314,13 +318,15 @@ class ClipStore extends ChangeNotifier {
     return const JsonEncoder.withIndent('  ').convert(data);
   }
 
-  /// 推一份备份到所有已配置的仓库，返回每个仓库的结果
+  /// 按日期拆成每天一个文件，推到所有已配置的仓库
   Future<List<SyncResult>> syncToRemotes() async {
-    final payload = buildSyncPayload();
+    final files = buildDailySyncPayloads(_clips, _tags);
     final results = <SyncResult>[];
     for (final repo in [_githubRepo, _giteeRepo]) {
       if (!repo.isConfigured) continue;
-      results.add(await uploadBackup(repo, payload, message: 'clippings backup ${formatDate(DateTime.now())}'));
+      results.add(
+        await pushDailyBackups(repo, files, messagePrefix: 'clippings ${formatDate(DateTime.now())}'),
+      );
     }
     if (results.isEmpty) {
       results.add(const SyncResult('云端', false, '还没有配置同步仓库'));
@@ -328,16 +334,19 @@ class ClipStore extends ChangeNotifier {
     return results;
   }
 
-  /// 下载远程备份并与本地对比，不落盘。返回 (预演, 错误原因)。
+  /// 下载远端的全部日期文件并与本地对比，不落盘。返回 (预演, 错误原因)。
   Future<(PullPreview?, String?)> previewPull() async {
     for (final repo in [_githubRepo, _giteeRepo]) {
       if (!repo.isConfigured) continue;
-      final (payload, error) = await downloadBackup(repo);
-      if (payload == null) return (null, error ?? '读取失败');
+      final (files, error) = await fetchAllDailyFiles(repo);
+      if (files == null) return (null, error ?? '读取失败');
       try {
-        final content = parseSyncPayload(payload);
+        final content = parseDailySyncFiles(files);
         final diff = compareClips(_clips, content.clips);
-        return (PullPreview(repo: repo, content: content, diff: diff), null);
+        return (
+          PullPreview(repo: repo, content: content, diff: diff, dayCount: files.length),
+          null,
+        );
       } catch (error) {
         return (null, '备份解析失败：$error');
       }

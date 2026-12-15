@@ -130,7 +130,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final owner = TextEditingController(text: current.owner);
     final repo = TextEditingController(text: current.repo);
     final branch = TextEditingController(text: current.branch);
-    final path = TextEditingController(text: current.path);
+    final path = TextEditingController(text: syncDirOf(current));
     final token = TextEditingController(text: current.token);
     final c = context.colors;
 
@@ -167,7 +167,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               TextField(
                 controller: path,
-                decoration: const InputDecoration(labelText: '文件路径（默认 clippings/backup.json）'),
+                decoration: const InputDecoration(labelText: '同步目录（默认 clippings，每天一个 YYYY-MM-DD.json）'),
               ),
               TextField(
                 controller: token,
@@ -354,8 +354,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     borderRadius: BorderRadius.circular(AppRadii.row),
                   ),
                   child: Text(
-                    '把全部收藏、标签和图片清单推到你自己的 Git 仓库，换机或误删后能找回。'
-                    '图片原图体积大，暂不随同步上传（需要图片请用上面的「导出备份」）。',
+                    '按日期推到自己的 Git 仓库：目录下每天一个 YYYY-MM-DD.json，只传变化过的日期，'
+                    '换机或误删后能按天对比找回。图片原图体积大，暂不随同步上传（需要图片请用上面的「导出备份」）。',
                     style: TextStyle(fontSize: 11, height: 1.75, color: c.accent),
                   ),
                 ),

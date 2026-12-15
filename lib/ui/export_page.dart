@@ -395,7 +395,7 @@ class _ExportPageState extends State<ExportPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '远程 ${diff.remoteTotal} 条 · 本地 $localCount 条',
+                '远端 ${preview.dayCount} 个日期文件 · ${diff.remoteTotal} 条 · 本地 $localCount 条',
                 style: TextStyle(fontSize: 12, color: c.sub),
               ),
               const SizedBox(height: 10),

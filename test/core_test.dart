@@ -736,4 +736,65 @@ void main() {
       expect(diff.sameCount, 1);
     });
   });
+
+  group('按日期拆分的同步载荷', () {
+    Clip make(String id, DateTime at) => Clip(
+          id: id,
+          type: ClipType.text,
+          title: 'T-$id',
+          summary: '',
+          source: '',
+          url: '',
+          domain: '',
+          tags: const [],
+          createdAt: at,
+        );
+
+    test('同一天的进同一个文件，不同日期拆成不同 key', () {
+      final files = buildDailySyncPayloads(
+        [
+          make('a', DateTime(2026, 12, 8, 9)),
+          make('b', DateTime(2026, 12, 8, 21)),
+          make('c', DateTime(2026, 12, 9, 1)),
+        ],
+        [const AppTag(name: '设计')],
+      );
+      expect(files.keys.toSet(), {'2026-12-08', '2026-12-09'});
+      final day8 = jsonDecode(files['2026-12-08']!) as Map<String, dynamic>;
+      expect((day8['clips'] as List).length, 2);
+      expect(day8['date'], '2026-12-08');
+      expect((day8['tags'] as List).length, 1);
+    });
+
+    test('同一份数据两次生成完全一致（可直接和远端比字节）', () {
+      final clips = [make('a', DateTime(2026, 12, 8, 9))];
+      final tags = [const AppTag(name: '设计')];
+      expect(buildDailySyncPayloads(clips, tags), buildDailySyncPayloads(clips, tags));
+    });
+
+    test('多个日期文件能合并回内容与标签', () {
+      final files = buildDailySyncPayloads(
+        [
+          make('a', DateTime(2026, 12, 8, 9)),
+          make('b', DateTime(2026, 12, 9, 1)),
+        ],
+        [const AppTag(name: '设计')],
+      );
+      final content = parseDailySyncFiles(files);
+      expect(content.clipCount, 2);
+      expect(content.tagCount, 1);
+    });
+
+    test('坏文件跳过，其它日期仍能读', () {
+      final files = {
+        '2026-12-08': jsonEncode({
+          'clips': [make('a', DateTime(2026, 12, 8, 9)).toJson()],
+          'tags': <dynamic>[],
+        }),
+        '2026-12-09': '{bad json',
+      };
+      final content = parseDailySyncFiles(files);
+      expect(content.clipCount, 1);
+    });
+  });
 }

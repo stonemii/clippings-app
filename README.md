@@ -116,7 +116,7 @@ env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy flutter test
 | 06 批量导出 | `ui/export_page.dart` | **日期与收藏是树形结构：点日期展开 / 收起当天的收藏（可多天同时展开），勾选框三态（全选 / 部分 / 未选）控制当天勾选**、**计数显示「已选 X / 共 Y 条」**、**全选所有日期**、**按标签筛选且可与日期叠加（严格相等，多标签为「任一」）**、**右上角「同步」菜单拆成「推送到远程 / 从远程更新到本地」；拉取先比对差异（远程新增 / 内容不同 / 仅本地 / 一致）再让用户选「只补远程新增」或「用远程覆盖本地」**、**底部悬浮「导出 N 条」不用翻到底**、md/txt、**原文链接单列**、**含图片自动打包 zip**、时间分组、前 14 行预览 |
 | 07 导出完成 | `ui/done_page.dart` | 文件名/大小/条数（含图片数）、再次分享 |
 | 08 粘贴速存 | `ui/paste_page.dart` | **加号先弹「剪贴板新增 / 手动输入」两选项**、**选剪贴板即自动读取、不用再点一次**、三步条、自动识别、**标题可改**、**手动选标签且能顺手新建标签（给已有内容加标签仍只能选已有）**、手动兜底 |
-| 09 云端备份 | `sync.dart`、`ui/settings_page.dart` | **把收藏/标签/图片清单推到你自己的 GitHub 或 Gitee 仓库**、设置里弹窗填 owner/repo/branch/文件路径/token、导出页右上角「同步」一键触发、token 只存本机 settings.json、失败给出可读原因（401/403/404/422） |
+| 09 云端备份 | `sync.dart`、`backup.dart`、`ui/settings_page.dart` | **按日期拆分：远端 `clippings/YYYY-MM-DD.json` 每天一个文件**（`buildDailySyncPayloads`，不含时间戳，内容没变的日期直接跳过；旧 `backup.json` 忽略）、**拉取先逐文件比对差异再选合并/覆盖**、设置里弹窗填 owner/repo/branch/目录/token、导出页右上角「同步」一键触发、token 只存本机 settings.json、失败给出可读原因（401/403/404/422） |
 | 设置 | `ui/settings_page.dart` | 主题、统计、**导出备份 / 导入备份**、分享说明、示例数据、清空 |
 
 ## 5. Android 分享接入
