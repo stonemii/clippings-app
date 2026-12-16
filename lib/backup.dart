@@ -68,30 +68,65 @@ class BackupContent {
   int get imageCount => images.length;
 }
 
-/// 按日期拆分的同步载荷：每天一个 JSON 文件（date → 内容）。
-///
-/// - 只把当天的 clips 放进去；tags 带全量快照（小），任一天文件都能还原标签
-/// - **不含 exportedAt 这种每次都变的时间**：同一份数据两次生成结果完全一致，
-///   远端对比时才能按字节判断「这一天没变，跳过」
-Map<String, String> buildDailySyncPayloads(List<Clip> clips, List<AppTag> tags) {
+/// 远端配置文件名：标签 + 非敏感设置单独放这一个文件。
+/// 这样新建标签不会让每个日期文件都变化（以前 tags 嵌在日期文件里，改标签要重推全部）。
+const String kSyncConfigName = 'config.json';
+
+/// 按日期拆分的同步载荷：每天一个 JSON 文件（文件名 YYYY-MM-DD.json → 内容），只放当天的 clips。
+/// 不含时间戳等每次都会变的东西，同一份数据两次生成完全一致，远端才能按字节判断「没变跳过」。
+Map<String, String> buildDailySyncPayloads(List<Clip> clips) {
   final byDate = <String, List<Clip>>{};
   for (final clip in clips) {
     byDate.putIfAbsent(formatDate(clip.createdAt), () => []).add(clip);
   }
-  final tagsJson = tags.map((tag) => tag.toJson()).toList();
   final encoder = const JsonEncoder.withIndent('  ');
   final result = <String, String>{};
   for (final entry in byDate.entries) {
-    result[entry.key] = encoder.convert({
+    result['${entry.key}.json'] = encoder.convert({
       'app': 'clippings',
       'formatVersion': 1,
       'kind': 'day',
       'date': entry.key,
       'clips': entry.value.map((clip) => clip.toJson()).toList(),
-      'tags': tagsJson,
     });
   }
   return result;
+}
+
+/// 配置同步载荷：标签定义 + 非敏感设置（不含同步仓库 / token）
+String buildConfigSyncPayload(List<AppTag> tags, Map<String, dynamic> settings) {
+  return const JsonEncoder.withIndent('  ').convert({
+    'app': 'clippings',
+    'formatVersion': 1,
+    'kind': 'config',
+    'tags': tags.map((tag) => tag.toJson()).toList(),
+    'settings': settings,
+  });
+}
+
+class SyncConfig {
+  final List<AppTag> tags;
+  final Map<String, dynamic> settings;
+
+  const SyncConfig({required this.tags, required this.settings});
+}
+
+/// 解析 config.json；内容坏了返回 null
+SyncConfig? parseSyncConfig(String raw) {
+  try {
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    final tags = <AppTag>[];
+    for (final item in map['tags'] as List<dynamic>? ?? const []) {
+      if (item is Map<String, dynamic>) {
+        final tag = AppTag.fromJson(item);
+        if (tag.name.isNotEmpty) tags.add(tag);
+      }
+    }
+    final settings = map['settings'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+    return SyncConfig(tags: tags, settings: settings);
+  } catch (_) {
+    return null;
+  }
 }
 
 /// 把拉回来的多个日期文件合并成一份 BackupContent，供对比 / 应用使用。

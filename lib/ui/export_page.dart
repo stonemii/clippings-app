@@ -421,6 +421,31 @@ class _ExportPageState extends State<ExportPage> {
                   style: TextStyle(fontSize: 11, height: 1.5, color: c.accent),
                 ),
               ],
+              if (!preview.configDiff.identical) ...[
+                const SizedBox(height: 10),
+                Text('配置（config.json）', style: TextStyle(fontSize: 12, color: c.ink)),
+                const SizedBox(height: 4),
+                if (preview.configDiff.remoteOnlyTags.isNotEmpty)
+                  Text(
+                    '远端多 ${preview.configDiff.remoteOnlyTags.length} 个标签：'
+                    '${preview.configDiff.remoteOnlyTags.take(5).join('、')}'
+                    '${preview.configDiff.remoteOnlyTags.length > 5 ? ' 等' : ''}',
+                    style: TextStyle(fontSize: 11, height: 1.5, color: c.sub),
+                  ),
+                if (preview.configDiff.localOnlyTags.isNotEmpty)
+                  Text(
+                    '本地独有 ${preview.configDiff.localOnlyTags.length} 个标签：'
+                    '${preview.configDiff.localOnlyTags.take(5).join('、')}'
+                    '${preview.configDiff.localOnlyTags.length > 5 ? ' 等' : ''}',
+                    style: TextStyle(fontSize: 11, height: 1.5, color: c.sub),
+                  ),
+                if (preview.configDiff.changedSettings.isNotEmpty)
+                  Text(
+                    '设置不同：${preview.configDiff.changedSettings.length} 项'
+                    '（${preview.configDiff.changedSettings.join('、')}）',
+                    style: TextStyle(fontSize: 11, height: 1.5, color: c.sub),
+                  ),
+              ],
             ],
           ),
         ),
@@ -429,7 +454,7 @@ class _ExportPageState extends State<ExportPage> {
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('取消'),
           ),
-          if (!diff.identical)
+          if (!diff.identical || preview.configDiff.hasChanges)
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop('merge'),
               child: const Text('只补远程新增'),

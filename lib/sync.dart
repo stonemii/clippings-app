@@ -351,7 +351,8 @@ String syncDirOf(RemoteRepo repo) {
   return dir.isEmpty ? kDefaultSyncPath : dir;
 }
 
-final RegExp _dayFilePattern = RegExp(r'^\d{4}-\d{2}-\d{2}\.json$');
+/// 远端只认这两类文件：日期文件 YYYY-MM-DD.json 和配置 config.json
+final RegExp _dayFilePattern = RegExp(r'^(config|\d{4}-\d{2}-\d{2})\.json$');
 
 String _contentUrl(RemoteRepo repo, String path) => repo.platform == 'gitee'
     ? 'https://gitee.com/api/v5/repos/${repo.owner.trim()}/${repo.repo.trim()}/contents/${_encodePath(path)}'
@@ -506,7 +507,7 @@ Future<SyncResult> pushDailyBackups(
     final errors = <String>[];
 
     for (final entry in dateFiles.entries) {
-      final name = '${entry.key}.json';
+      final name = entry.key;
       final path = '$dir/$name';
       final sha = remote[name];
       if (sha != null) {
@@ -596,7 +597,7 @@ Future<(Map<String, String>?, String?)> fetchAllDailyFiles(RemoteRepo repo) asyn
     for (final name in listing.keys) {
       final path = '$dir/$name';
       final text = await _fetchRemoteText(client, repo, branch, path);
-      if (text != null) files[name.substring(0, name.length - 5)] = text;
+      if (text != null) files[name] = text;
     }
     if (files.isEmpty) return (null, '远端还没有可用的日期文件');
     return (files, null);

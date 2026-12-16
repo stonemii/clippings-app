@@ -88,3 +88,65 @@ ClipDiff compareClips(List<Clip> local, List<Clip> remote) {
     sameCount: same,
   );
 }
+
+/// 配置（标签 + 设置）差异
+class ConfigDiff {
+  /// 远端有、本地没有的标签名
+  final List<String> remoteOnlyTags;
+
+  /// 本地有、远端没有的标签名
+  final List<String> localOnlyTags;
+
+  /// 远端有值且与本地不同的设置项 key
+  final List<String> changedSettings;
+
+  const ConfigDiff({
+    required this.remoteOnlyTags,
+    required this.localOnlyTags,
+    required this.changedSettings,
+  });
+
+  const ConfigDiff.empty()
+      : remoteOnlyTags = const [],
+        localOnlyTags = const [],
+        changedSettings = const [];
+
+  bool get identical =>
+      remoteOnlyTags.isEmpty && localOnlyTags.isEmpty && changedSettings.isEmpty;
+
+  /// 「只补新增」有没有东西可做（远端新增标签 / 设置不同）
+  bool get hasChanges => remoteOnlyTags.isNotEmpty || changedSettings.isNotEmpty;
+}
+
+/// 参与同步的设置项白名单（同步仓库配置 / token 永远不同步）
+const List<String> kSyncSettingKeys = [
+  'themeMode',
+  'exportFormat',
+  'exportGroup',
+  'exportImages',
+  'fetchMetadata',
+];
+
+/// 比较标签集合（按名字）与设置值
+ConfigDiff compareConfig({
+  required List<AppTag> localTags,
+  required List<AppTag> remoteTags,
+  required Map<String, dynamic> localSettings,
+  required Map<String, dynamic> remoteSettings,
+}) {
+  final localNames = {for (final tag in localTags) tag.name};
+  final remoteNames = {for (final tag in remoteTags) tag.name};
+  final remoteOnly = remoteNames.difference(localNames).toList()..sort();
+  final localOnly = localNames.difference(remoteNames).toList()..sort();
+
+  final changed = <String>[];
+  for (final key in kSyncSettingKeys) {
+    if (!remoteSettings.containsKey(key)) continue;
+    if (localSettings[key] != remoteSettings[key]) changed.add(key);
+  }
+  return ConfigDiff(
+    remoteOnlyTags: remoteOnly,
+    localOnlyTags: localOnly,
+    changedSettings: changed,
+  );
+}

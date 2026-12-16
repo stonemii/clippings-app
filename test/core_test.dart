@@ -750,51 +750,73 @@ void main() {
           createdAt: at,
         );
 
-    test('同一天的进同一个文件，不同日期拆成不同 key', () {
-      final files = buildDailySyncPayloads(
-        [
-          make('a', DateTime(2026, 12, 8, 9)),
-          make('b', DateTime(2026, 12, 8, 21)),
-          make('c', DateTime(2026, 12, 9, 1)),
-        ],
-        [const AppTag(name: '设计')],
-      );
-      expect(files.keys.toSet(), {'2026-12-08', '2026-12-09'});
-      final day8 = jsonDecode(files['2026-12-08']!) as Map<String, dynamic>;
+    test('同一天的进同一个文件，不同日期拆成不同文件名', () {
+      final files = buildDailySyncPayloads([
+        make('a', DateTime(2026, 12, 8, 9)),
+        make('b', DateTime(2026, 12, 8, 21)),
+        make('c', DateTime(2026, 12, 9, 1)),
+      ]);
+      expect(files.keys.toSet(), {'2026-12-08.json', '2026-12-09.json'});
+      final day8 = jsonDecode(files['2026-12-08.json']!) as Map<String, dynamic>;
       expect((day8['clips'] as List).length, 2);
       expect(day8['date'], '2026-12-08');
-      expect((day8['tags'] as List).length, 1);
+      // 标签已移到 config.json，日期文件里不再塞 tags
+      expect(day8.containsKey('tags'), isFalse);
     });
 
     test('同一份数据两次生成完全一致（可直接和远端比字节）', () {
       final clips = [make('a', DateTime(2026, 12, 8, 9))];
-      final tags = [const AppTag(name: '设计')];
-      expect(buildDailySyncPayloads(clips, tags), buildDailySyncPayloads(clips, tags));
+      expect(buildDailySyncPayloads(clips), buildDailySyncPayloads(clips));
     });
 
-    test('多个日期文件能合并回内容与标签', () {
-      final files = buildDailySyncPayloads(
-        [
-          make('a', DateTime(2026, 12, 8, 9)),
-          make('b', DateTime(2026, 12, 9, 1)),
-        ],
-        [const AppTag(name: '设计')],
-      );
+    test('多个日期文件能合并回内容', () {
+      final files = buildDailySyncPayloads([
+        make('a', DateTime(2026, 12, 8, 9)),
+        make('b', DateTime(2026, 12, 9, 1)),
+      ]);
       final content = parseDailySyncFiles(files);
       expect(content.clipCount, 2);
-      expect(content.tagCount, 1);
     });
 
     test('坏文件跳过，其它日期仍能读', () {
       final files = {
-        '2026-12-08': jsonEncode({
+        '2026-12-08.json': jsonEncode({
           'clips': [make('a', DateTime(2026, 12, 8, 9)).toJson()],
-          'tags': <dynamic>[],
         }),
-        '2026-12-09': '{bad json',
+        '2026-12-09.json': '{bad json',
       };
       final content = parseDailySyncFiles(files);
       expect(content.clipCount, 1);
+    });
+
+    test('config.json 带标签与设置，能解析回来', () {
+      final raw = buildConfigSyncPayload(
+        [const AppTag(name: '设计'), const AppTag(name: '已完成')],
+        {'themeMode': 'dark', 'exportFormat': 'txt'},
+      );
+      final config = parseSyncConfig(raw)!;
+      expect(config.tags.map((tag) => tag.name).toList(), ['设计', '已完成']);
+      expect(config.settings['themeMode'], 'dark');
+      expect(config.settings['exportFormat'], 'txt');
+    });
+
+    test('config.json 缺字段不抛，坏内容返回 null', () {
+      expect(parseSyncConfig('{"app":"clippings"}')?.tags, isEmpty);
+      expect(parseSyncConfig('bad'), isNull);
+    });
+
+    test('配置差异：远端多 / 本地独有 / 设置不同', () {
+      final diff = compareConfig(
+        localTags: [const AppTag(name: '设计'), const AppTag(name: '旧标签')],
+        remoteTags: [const AppTag(name: '设计'), const AppTag(name: '新标签')],
+        localSettings: {'themeMode': 'light', 'exportFormat': 'md'},
+        remoteSettings: {'themeMode': 'dark', 'exportFormat': 'md'},
+      );
+      expect(diff.remoteOnlyTags, ['新标签']);
+      expect(diff.localOnlyTags, ['旧标签']);
+      expect(diff.changedSettings, ['themeMode']);
+      expect(diff.identical, isFalse);
+      expect(diff.hasChanges, isTrue);
     });
   });
 }

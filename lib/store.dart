@@ -24,11 +24,19 @@ class PullPreview {
   /// 远端一共有多少个日期文件（YYYY-MM-DD.json）
   final int dayCount;
 
+  /// 标签 / 设置的差异（远端 config.json 对比本地）
+  final ConfigDiff configDiff;
+
+  /// 远端 config.json 里的设置（仅白名单字段会被应用）
+  final Map<String, dynamic> remoteSettings;
+
   const PullPreview({
     required this.repo,
     required this.content,
     required this.diff,
     this.dayCount = 0,
+    this.configDiff = const ConfigDiff.empty(),
+    this.remoteSettings = const {},
   });
 }
 
@@ -318,9 +326,25 @@ class ClipStore extends ChangeNotifier {
     return const JsonEncoder.withIndent('  ').convert(data);
   }
 
-  /// 按日期拆成每天一个文件，推到所有已配置的仓库
+  /// 参与同步的设置项（白名单；同步仓库配置 / token 永远不同步）
+  Map<String, dynamic> _syncableSettings() => {
+        'themeMode': _themeMode,
+        'exportFormat': _exportFormat,
+        'exportGroup': _exportGroup,
+        'exportImages': _exportImages,
+        'fetchMetadata': _fetchMetadata,
+      };
+
+  /// 待同步的全部文件：每天的 YYYY-MM-DD.json + 配置 config.json
+  Map<String, String> buildSyncFiles() {
+    final files = buildDailySyncPayloads(_clips);
+    files[kSyncConfigName] = buildConfigSyncPayload(_tags, _syncableSettings());
+    return files;
+  }
+
+  /// 推到所有已配置的仓库：日期文件 + config.json，没变的文件跳过
   Future<List<SyncResult>> syncToRemotes() async {
-    final files = buildDailySyncPayloads(_clips, _tags);
+    final files = buildSyncFiles();
     final results = <SyncResult>[];
     for (final repo in [_githubRepo, _giteeRepo]) {
       if (!repo.isConfigured) continue;
@@ -334,17 +358,45 @@ class ClipStore extends ChangeNotifier {
     return results;
   }
 
-  /// 下载远端的全部日期文件并与本地对比，不落盘。返回 (预演, 错误原因)。
+  /// 下载远端的全部文件（日期文件 + config.json）并与本地对比，不落盘。
   Future<(PullPreview?, String?)> previewPull() async {
     for (final repo in [_githubRepo, _giteeRepo]) {
       if (!repo.isConfigured) continue;
       final (files, error) = await fetchAllDailyFiles(repo);
       if (files == null) return (null, error ?? '读取失败');
       try {
-        final content = parseDailySyncFiles(files);
+        final configRaw = files[kSyncConfigName];
+        final dayFiles = {
+          for (final entry in files.entries)
+            if (entry.key != kSyncConfigName) entry.key: entry.value,
+        };
+        final parsed = parseDailySyncFiles(dayFiles);
+        final config = configRaw == null ? null : parseSyncConfig(configRaw);
+        // 标签优先取 config.json；老数据没有 config.json 时退回日期文件里带的 tags
+        final remoteTags = config != null ? config.tags : parsed.tags;
+        final remoteSettings = config?.settings ?? const <String, dynamic>{};
+        final content = BackupContent(
+          manifest: parsed.manifest,
+          clips: parsed.clips,
+          tags: remoteTags,
+          images: const {},
+        );
         final diff = compareClips(_clips, content.clips);
+        final configDiff = compareConfig(
+          localTags: _tags,
+          remoteTags: remoteTags,
+          localSettings: _syncableSettings(),
+          remoteSettings: remoteSettings,
+        );
         return (
-          PullPreview(repo: repo, content: content, diff: diff, dayCount: files.length),
+          PullPreview(
+            repo: repo,
+            content: content,
+            diff: diff,
+            dayCount: dayFiles.length,
+            configDiff: configDiff,
+            remoteSettings: remoteSettings,
+          ),
           null,
         );
       } catch (error) {
@@ -355,23 +407,62 @@ class ClipStore extends ChangeNotifier {
   }
 
   /// 应用预演结果。
-  /// [replace] 为 true 时用远程整体覆盖本地；false 时只补远程新增，本地已有的（包括改过的）一律保留。
+  /// [replace] 为 true：用远端整体覆盖本地（内容 + 标签 + 白名单设置）。
+  /// [replace] 为 false：只补远端新增的内容与标签，本地已有的（含改过的）和本地设置一律保留。
   Future<int> applyPull(PullPreview preview, {required bool replace}) async {
-    if (replace) return applyBackup(preview.content, replace: true);
+    if (replace) {
+      final total = await applyBackup(preview.content, replace: true);
+      await _applySyncedSettings(preview.remoteSettings);
+      return total;
+    }
 
+    // 1) 内容：只加本地没有的
     final localIds = {for (final clip in _clips) clip.id};
     final onlyNew = preview.content.clips
         .where((clip) => !localIds.contains(clip.id))
         .toList();
-    if (onlyNew.isEmpty) return _clips.length;
+    if (onlyNew.isNotEmpty) {
+      final content = BackupContent(
+        manifest: preview.content.manifest,
+        clips: onlyNew,
+        tags: const [],
+        images: const {},
+      );
+      await applyBackup(content, replace: false);
+    }
 
-    final content = BackupContent(
-      manifest: preview.content.manifest,
-      clips: onlyNew,
-      tags: preview.content.tags,
-      images: const {},
-    );
-    return applyBackup(content, replace: false);
+    // 2) 标签：只补本地没有的（本地已有标签的颜色 / 顺序保持不动）
+    var tagsChanged = false;
+    for (final tag in preview.content.tags) {
+      if (_tags.any((existing) => existing.name == tag.name)) continue;
+      _tags.add(tag);
+      tagsChanged = true;
+    }
+    if (tagsChanged) {
+      await _persistTags();
+      notifyListeners();
+    }
+    return _clips.length;
+  }
+
+  /// 把 config.json 里的白名单设置应用到本地（只在「覆盖」时调用）
+  Future<void> _applySyncedSettings(Map<String, dynamic> settings) async {
+    final theme = settings['themeMode'];
+    if (theme is String && const ['light', 'dark', 'system'].contains(theme)) {
+      _themeMode = theme;
+    }
+    final format = settings['exportFormat'];
+    if (format is String && const ['md', 'txt'].contains(format)) {
+      _exportFormat = format;
+    }
+    final group = settings['exportGroup'];
+    if (group is bool) _exportGroup = group;
+    final images = settings['exportImages'];
+    if (images is bool) _exportImages = images;
+    final fetch = settings['fetchMetadata'];
+    if (fetch is bool) _fetchMetadata = fetch;
+    await _persistSettings();
+    notifyListeners();
   }
 
   /* ------------------------------ clips ------------------------------ */

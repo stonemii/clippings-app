@@ -354,8 +354,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     borderRadius: BorderRadius.circular(AppRadii.row),
                   ),
                   child: Text(
-                    '按日期推到自己的 Git 仓库：目录下每天一个 YYYY-MM-DD.json，只传变化过的日期，'
-                    '换机或误删后能按天对比找回。图片原图体积大，暂不随同步上传（需要图片请用上面的「导出备份」）。',
+                    '按日期推到自己的 Git 仓库：目录下每天一个 YYYY-MM-DD.json，标签和设置放 config.json，'
+                    '只传变化过的文件，换机或误删后能按天对比找回。图片原图体积大，暂不随同步上传（需要图片请用上面的「导出备份」）。',
                     style: TextStyle(fontSize: 11, height: 1.75, color: c.accent),
                   ),
                 ),
