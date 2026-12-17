@@ -97,8 +97,15 @@ class TagPill extends StatelessWidget {
   final String label;
   final bool ghost;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
-  const TagPill({super.key, required this.label, this.ghost = false, this.onTap});
+  const TagPill({
+    super.key,
+    required this.label,
+    this.ghost = false,
+    this.onTap,
+    this.onLongPress,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -108,6 +115,7 @@ class TagPill extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(14),
         child: Container(
           height: 28,

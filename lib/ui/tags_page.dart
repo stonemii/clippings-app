@@ -12,15 +12,6 @@ import 'search_page.dart';
 class TagsPage extends StatelessWidget {
   const TagsPage({super.key});
 
-  static const _palette = [
-    Color(0xFF2F6A54),
-    Color(0xFF6E8F7C),
-    Color(0xFF9AAE9F),
-    Color(0xFFC1A47C),
-    Color(0xFF8C8A80),
-    Color(0xFFB5B0A2),
-  ];
-
   Future<void> _createTag(BuildContext context) async {
     final controller = TextEditingController();
     final name = await showDialog<String>(
@@ -103,7 +94,7 @@ class TagsPage extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SectionHeader(title: '全部标签', trailing: '按数量排序'),
+                const SectionHeader(title: '全部标签', trailing: '点按筛选 · 长按管理'),
                 if (tags.isEmpty)
                   EmptyView(
                     icon: Icons.sell_outlined,
@@ -111,34 +102,31 @@ class TagsPage extends StatelessWidget {
                     description: '保存内容时会自动推荐标签，也可以点右上角新建。',
                   )
                 else
-                  for (var i = 0; i < tags.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: _TagRow(
-                        name: tags[i].name,
-                        count: tags[i].count,
-                        color: Color(tags[i].color == 0xFF2F6A54
-                            ? _palette[i % _palette.length].toARGB32()
-                            : tags[i].color),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => SearchPage(initialKeyword: tags[i].name),
-                          ),
-                        ),
-                        onLongPress: () => _tagActions(context, tags[i].name),
-                      ),
-                    ),
-                if (stats.uncategorized > 0)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: _TagRow(
-                      name: '未分类',
-                      count: stats.uncategorized,
-                      color: c.line,
-                      highlight: true,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const SearchPage(onlyUntagged: true)),
-                      ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final tag in tags)
+                          TagPill(
+                            label: '${tag.name} ${tag.count}',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => SearchPage(initialKeyword: tag.name),
+                              ),
+                            ),
+                            onLongPress: () => _tagActions(context, tag.name),
+                          ),
+                        if (stats.uncategorized > 0)
+                          TagPill(
+                            label: '未分类 ${stats.uncategorized}',
+                            ghost: true,
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const SearchPage(onlyUntagged: true)),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
               ],
@@ -216,65 +204,3 @@ class TagsPage extends StatelessWidget {
   }
 }
 
-class _TagRow extends StatelessWidget {
-  final String name;
-  final int count;
-  final Color color;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-  final bool highlight;
-
-  const _TagRow({
-    required this.name,
-    required this.count,
-    required this.color,
-    required this.onTap,
-    this.onLongPress,
-    this.highlight = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Material(
-      color: highlight ? c.soft : c.card,
-      borderRadius: BorderRadius.circular(AppRadii.row),
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(AppRadii.row),
-        child: Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadii.row),
-            border: Border.all(color: c.line),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  name,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: highlight ? c.sub : c.ink,
-                  ),
-                ),
-              ),
-              Text('$count', style: TextStyle(fontSize: 11, color: c.weak)),
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right_rounded, size: 18, color: c.weak),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
