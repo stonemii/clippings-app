@@ -80,6 +80,8 @@ String _firstSentence(String text, [int max = 32]) {
 /// 从剪贴板 / 分享内容识别类型。
 Detected? detectContent({String text = '', String url = '', String title = ''}) {
   final raw = text.trim();
+  // 分享文本/标题常以「@用户名」开头，不能让它当标题把正文挤掉
+  final givenTitle = _stripLeadingMentions(title.trim());
   final match = RegExp(_urlPattern, caseSensitive: false).firstMatch(raw);
   var candidate = url.trim();
   if (candidate.isEmpty && match != null) candidate = match.group(0) ?? '';
@@ -89,9 +91,10 @@ Detected? detectContent({String text = '', String url = '', String title = ''}) 
     final domain = parseDomain(cleanUrl);
     final siteName = _siteNames[domain] ?? (domain.isEmpty ? '网页' : domain);
     var rest = raw.replaceFirst(candidate, '').replaceFirst(cleanUrl, '').trim();
-    final finalTitle = title.trim().isNotEmpty
-        ? title.trim()
-        : (rest.isNotEmpty ? _firstSentence(rest, 44) : '$siteName 上的内容');
+    final restBody = _stripLeadingMentions(rest);
+    final finalTitle = givenTitle.isNotEmpty
+        ? givenTitle
+        : (restBody.isNotEmpty ? _firstSentence(restBody, 44) : '$siteName 上的内容');
     final summary = rest.isNotEmpty && rest != finalTitle
         ? (rest.length > 180 ? rest.substring(0, 180) : rest)
         : '来自 $siteName 的链接，点开可回溯原文。';
@@ -106,7 +109,10 @@ Detected? detectContent({String text = '', String url = '', String title = ''}) 
   }
 
   if (raw.isNotEmpty) {
-    final finalTitle = title.trim().isNotEmpty ? title.trim() : _firstSentence(raw, 26);
+    final body = _stripLeadingMentions(raw);
+    final finalTitle = givenTitle.isNotEmpty
+        ? givenTitle
+        : _firstSentence(body.isEmpty ? raw : body, 26);
     return Detected(
       type: ClipType.text,
       title: finalTitle,
@@ -119,6 +125,11 @@ Detected? detectContent({String text = '', String url = '', String title = ''}) 
 
   return null;
 }
+
+/// 去掉开头的 @提及："@张三 今天读到一篇…" → "今天读到一篇…"。
+/// 整段只有 @提及 时返回空串（调用方自己决定用原文还是站点兜底）。
+String _stripLeadingMentions(String text) =>
+    text.replaceFirst(RegExp(r'^(?:\s*@[^\s@]+\s*)+'), '').trim();
 
 /// 处理系统分享参数（Android Intent / 分享回调）
 Detected? detectFromShare({String title = '', String text = '', String url = ''}) {

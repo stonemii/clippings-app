@@ -220,10 +220,13 @@ String? pickTitle({
     if (og != null && !isPlaceholderText(og) && !isSocialAccountTitle(og)) {
       return _limit(og, 120);
     }
-    if (og != null && !isPlaceholderText(og)) return _limit(og, 120);
-
-    // 3) 什么都拿不到就用账号名兜底，总比一条警告语强
-    if (handle != null && handle.isNotEmpty) return '@$handle 的推文';
+    // 账号标题只在两种情况下保留：账号主页（URL 没有 status），或内容确实是
+    // 占位提示（受年龄限制 / 已删除）——这时总比一条警告语强。
+    // 正常推文只拿到账号名说明正文没抓到，返回 null 让上层保留分享原文/链接。
+    final placeholder = desc != null && isPlaceholderText(desc);
+    if (og != null && !isPlaceholderText(og) && (handle == null || placeholder)) {
+      return _limit(og, 120);
+    }
     return null;
   }
 
@@ -303,9 +306,13 @@ String? _bodyFromSocialTitle(String? htmlTitle) {
   return body.isEmpty ? null : body;
 }
 
-/// 「某某 on X」「某某 on Twitter」这类只有账号名的标题
-bool isSocialAccountTitle(String title) =>
-    RegExp(r'\s+on\s+(?:X|Twitter)$', caseSensitive: false).hasMatch(title.trim());
+/// 「某某 on X」「某某 on Twitter」「X 上的 某某 (@handle)」这类只有账号名的标题
+bool isSocialAccountTitle(String title) {
+  final value = title.trim();
+  if (RegExp(r'\s+on\s+(?:X|Twitter)$', caseSensitive: false).hasMatch(value)) return true;
+  // 中文界面：X 上的 张三 (@zhangsan)
+  return RegExp(r'上的\s*.+?\(@[A-Za-z0-9_]+\)\s*$').hasMatch(value);
+}
 
 /// 从 meta refresh 里取跳转目标（t.co 在部分客户端会这么跳）
 String? metaRefreshTarget(String html) {

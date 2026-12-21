@@ -819,4 +819,30 @@ void main() {
       expect(diff.hasChanges, isTrue);
     });
   });
+
+  group('分享文本里的 @提及', () {
+    test('开头 @用户名 不占标题，标题取后面的正文', () {
+      final r = detectContent(text: '@张三 今天读到一篇讲 RAG 的文章')!;
+      expect(r.title, isNot(contains('@张三')));
+      expect(r.title, contains('今天读到'));
+      expect(r.summary, contains('@张三')); // 原文仍完整保留在摘要
+    });
+
+    test('带链接时去掉 @ 提及，标题用站点兜底', () {
+      final r = detectContent(text: '@张三 https://sspai.com/post/1')!;
+      expect(r.type, ClipType.link);
+      expect(r.title, isNot(contains('@张三')));
+      expect(r.title, contains('少数派'));
+    });
+
+    test('整段只有 @用户名 时原样保留', () {
+      final r = detectContent(text: '@张三')!;
+      expect(r.title, '@张三');
+    });
+
+    test('分享的标题里带 @ 前缀也会被剥掉', () {
+      final r = detectContent(text: '正文在这里', title: '@李四 有用的标题')!;
+      expect(r.title, '有用的标题');
+    });
+  });
 }

@@ -3,6 +3,7 @@ package com.stonemii.clippings
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.text.Html
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -101,8 +102,39 @@ class MainActivity : FlutterActivity() {
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return false
 
         val type = intent.type ?: "text/plain"
-        val title = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: ""
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+        // 不同 App 把标题放在 EXTRA_SUBJECT 或 EXTRA_TITLE
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+        val extraTitle = intent.getStringExtra(Intent.EXTRA_TITLE)?.trim().orEmpty()
+        val title = subject.ifEmpty { extraTitle }
+
+        // 正文可能藏在 EXTRA_TEXT、文本数组、ClipData、data 里，逐个收集
+        val pieces = mutableListOf<String>()
+        fun addPiece(value: String?) {
+            val s = value?.trim().orEmpty()
+            if (s.isNotEmpty() && !pieces.contains(s)) pieces.add(s)
+        }
+        addPiece(intent.getStringExtra(Intent.EXTRA_TEXT))
+        val textArray = intent.getCharSequenceArrayExtra(Intent.EXTRA_TEXT)
+        if (textArray != null) {
+            for (item in textArray) addPiece(item?.toString())
+        }
+        val clip = intent.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                val item = clip.getItemAt(i)
+                addPiece(item.text?.toString())
+                addPiece(item.uri?.toString())
+            }
+        }
+        addPiece(intent.dataString)
+
+        var text = pieces.joinToString("\n")
+        // 有的 App 把正文包在 HTML 里（<p>…</p>），转回纯文本才能读
+        if (text.contains("<") && text.contains(">")) {
+            @Suppress("DEPRECATION")
+            val plain = Html.fromHtml(text).toString().trim()
+            if (plain.isNotEmpty()) text = plain
+        }
 
         if (type.startsWith("image/")) {
             val uri: Uri? = if (action == Intent.ACTION_SEND_MULTIPLE) {

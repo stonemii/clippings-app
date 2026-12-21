@@ -216,5 +216,28 @@ void main() {
       final meta = parseHtmlMetadata('<html><head></head><body>hi</body></html>');
       expect(meta.hasContent, isFalse);
     });
+
+    test('推文只抓到账号名时不编「@handle 的推文」，返回 null', () {
+      final title = pickTitle(
+        ogTitle: 'X 上的 张三 (@zhangsan)',
+        host: 'x.com',
+        handle: 'zhangsan',
+      );
+      expect(title, isNull);
+    });
+
+    test('账号主页（URL 没有 status）仍用账号标题', () {
+      final title = pickTitle(
+        ogTitle: 'X 上的 张三 (@zhangsan)',
+        host: 'x.com',
+      );
+      expect(title, 'X 上的 张三 (@zhangsan)');
+    });
+
+    test('中文账号标题也算账号标题', () {
+      expect(isSocialAccountTitle('X 上的 张三 (@zhangsan)'), isTrue);
+      expect(isSocialAccountTitle('张三 on X'), isTrue);
+      expect(isSocialAccountTitle('深入理解 RAG'), isFalse);
+    });
   });
 }
