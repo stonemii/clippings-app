@@ -460,7 +460,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  '剪藏库 · Flutter 版 v1.2\n数据只存在本机，不上传任何服务器',
+                  '剪藏库 · v$kAppVersion\n数据只存在本机，不上传任何服务器',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 11, height: 1.8, color: c.weak),
                 ),

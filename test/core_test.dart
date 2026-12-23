@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clippings/backup.dart';
@@ -844,5 +845,10 @@ void main() {
       final r = detectContent(text: '正文在这里', title: '@李四 有用的标题')!;
       expect(r.title, '有用的标题');
     });
+  });
+
+  test('版本号与 pubspec 一致', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('version: $kAppVersion+'));
   });
 }
