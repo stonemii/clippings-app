@@ -126,14 +126,20 @@ class TagPill extends StatelessWidget {
                   border: Border.all(color: c.line),
                 )
               : null,
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: ghost ? c.sub : c.accent,
-            ),
+          // 不能用 Container.alignment：有 alignment 时它会撑满父约束，
+          // 在 Wrap 里每个胶囊会占满整行；用 Row(min) 让宽度只跟文字走。
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: ghost ? c.sub : c.accent,
+                ),
+              ),
+            ],
           ),
         ),
       ),
