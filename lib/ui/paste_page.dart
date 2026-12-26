@@ -106,6 +106,9 @@ class _PastePageState extends State<PastePage> {
   bool _busy = false;
   bool _fetching = false;
 
+  /// 网页标题抓取失败的原因（展示在标题下面，避免用户只看到默认标题不知道为什么）
+  String? _fetchError;
+
   /// 自动抓到的标题。用户把输入框清空时用它兜底，避免存进空标题
   String _autoTitle = '';
 
@@ -212,12 +215,16 @@ class _PastePageState extends State<PastePage> {
     if (!ClipStore.instance.fetchMetadata) return;
     if (!mounted) return;
 
-    setState(() => _fetching = true);
+    setState(() {
+      _fetching = true;
+      _fetchError = null;
+    });
     final result = await fetchLinkMetadata(draft.url);
     if (!mounted) return;
 
     setState(() {
       _fetching = false;
+      _fetchError = result.error;
       final data = result.data;
       if (data == null) return;
 
@@ -511,6 +518,22 @@ class _PastePageState extends State<PastePage> {
           },
           decoration: const InputDecoration(hintText: '给这条收藏起个标题'),
         ),
+        if (!_fetching && _fetchError != null) ...[
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline_rounded, size: 14, color: c.weak),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  '没抓到网页标题：$_fetchError。标题先用了默认文案，可以手动改。',
+                  style: TextStyle(fontSize: 11, height: 1.5, color: c.weak),
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 12),
         _DraftPreview(draft: draft),
         const SizedBox(height: 16),

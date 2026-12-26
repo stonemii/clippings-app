@@ -42,10 +42,16 @@ class MetadataResult {
   bool get ok => data != null;
 }
 
+/// 有些站点对手机 UA 返回空壳页（SPA）或直接拦掉，失败时换桌面 UA 再试一次
+const String _desktopUserAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
+    'Chrome/120.0.0.0 Safari/537.36';
+
 /// 抓取一个链接的标题 / 摘要 / 封面地址。
 ///
 /// 只读网页前 160KB：og 标签都在 head 里，不需要整页。
 /// 短链（t.co）会跟重定向；若对方用 meta refresh 跳转，再补一次请求。
+/// 移动 UA 抓不到时换桌面 UA 重试一次；网络层失败（超时/不可达）不重试。
 Future<MetadataResult> fetchLinkMetadata(
   String rawUrl, {
   Duration timeout = const Duration(seconds: 10),
@@ -57,9 +63,26 @@ Future<MetadataResult> fetchLinkMetadata(
     return const MetadataResult.failed('不是可访问的网页链接');
   }
 
+  final first = await _fetchMetadata(url, _userAgent, timeout, maxBytes);
+  if (first.ok) return first;
+
+  const networkErrors = {'网络不可用', '请求超时', '证书校验失败'};
+  if (networkErrors.contains(first.error)) return first;
+
+  final second = await _fetchMetadata(url, _desktopUserAgent, timeout, maxBytes);
+  if (second.ok) return second;
+  return first.error == '页面里没有标题信息' ? second : first;
+}
+
+Future<MetadataResult> _fetchMetadata(
+  String url,
+  String userAgent,
+  Duration timeout,
+  int maxBytes,
+) async {
   final client = HttpClient()
     ..connectionTimeout = timeout
-    ..userAgent = _userAgent
+    ..userAgent = userAgent
     ..autoUncompress = true;
 
   try {
