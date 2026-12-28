@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:clippings/bridge.dart';
@@ -280,5 +281,20 @@ void main() {
     expect(names.length, 5);
     expect(names, contains('clips-2026-11-26.md'));
     expect(names, isNot(contains('clips-2026-11-20.md')));
+  });
+
+  test('最近同步时间会从 settings.json 读回（重启后仍在）', () async {
+    final store = ClipStore.instance;
+    await store.init();
+
+    final settingsFile = File('${tempDir.path}/settings.json');
+    final map = jsonDecode(await settingsFile.readAsString()) as Map<String, dynamic>;
+    map['lastSyncAt'] = '2026-12-28T21:00:00.000';
+    await settingsFile.writeAsString(jsonEncode(map));
+
+    ClipStore.instance.resetForTest();
+    Bridge.resetCacheForTest();
+    await ClipStore.instance.init();
+    expect(ClipStore.instance.lastSyncAt, DateTime(2026, 12, 28, 21));
   });
 }

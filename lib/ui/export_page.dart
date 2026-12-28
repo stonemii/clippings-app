@@ -582,6 +582,19 @@ class _ExportPageState extends State<ExportPage> {
                       '日期定范围，标签缩内容，两者可以叠加。',
                       style: TextStyle(fontSize: 12, height: 1.6, color: c.sub),
                     ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(Icons.cloud_done_outlined, size: 13, color: c.weak),
+                        const SizedBox(width: 4),
+                        Text(
+                          store.lastSyncAt == null
+                              ? '最近同步：还没同步过'
+                              : '最近同步：${formatDateTime(store.lastSyncAt!)}',
+                          style: TextStyle(fontSize: 11, color: c.weak),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 14),
                     SectionHeader(
                       title: '选择日期',

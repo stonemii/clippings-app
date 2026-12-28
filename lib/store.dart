@@ -160,6 +160,7 @@ class ClipStore extends ChangeNotifier {
       // （全新安装时 settings.json 根本不存在，走不到这里，仍会正常种一次。）
       _demoSeeded = map['demoSeeded'] as bool? ?? true;
       _fetchMetadata = map['fetchMetadata'] as bool? ?? true;
+      _lastSyncAt = DateTime.tryParse(map['lastSyncAt'] as String? ?? '');
       final gh = map['githubRepo'];
       if (gh is Map<String, dynamic>) {
         _githubRepo = RemoteRepo.fromJson(gh, 'github');
@@ -222,6 +223,9 @@ class ClipStore extends ChangeNotifier {
   /// 保存链接时是否抓取网页标题（需要联网，可在设置里关闭）
   bool _fetchMetadata = true;
 
+  /// 最近一次成功同步（推送成功 / 拉取应用成功）的时间，null 表示从未同步过
+  DateTime? _lastSyncAt;
+
   /// 云端备份仓库配置（token 只存本机）
   /// Gitee 预填好仓库地址，用户只需要贴一次令牌
   RemoteRepo _githubRepo = const RemoteRepo(platform: 'github');
@@ -241,6 +245,8 @@ class ClipStore extends ChangeNotifier {
   bool get exportImages => _exportImages;
 
   bool get fetchMetadata => _fetchMetadata;
+
+  DateTime? get lastSyncAt => _lastSyncAt;
 
   RemoteRepo get githubRepo => _githubRepo;
 
@@ -295,6 +301,7 @@ class ClipStore extends ChangeNotifier {
         'exportImages': _exportImages,
         'demoSeeded': _demoSeeded,
         'fetchMetadata': _fetchMetadata,
+        if (_lastSyncAt != null) 'lastSyncAt': _lastSyncAt!.toIso8601String(),
         'githubRepo': _githubRepo.toJson(),
         'giteeRepo': _giteeRepo.toJson(),
       }),
@@ -355,7 +362,17 @@ class ClipStore extends ChangeNotifier {
     if (results.isEmpty) {
       results.add(const SyncResult('云端', false, '还没有配置同步仓库'));
     }
+    if (results.any((result) => result.ok)) {
+      await _markSynced();
+    }
     return results;
+  }
+
+  /// 记录一次成功同步的时间并落盘（推送成功 / 拉取应用成功时调用）
+  Future<void> _markSynced() async {
+    _lastSyncAt = DateTime.now();
+    await _persistSettings();
+    notifyListeners();
   }
 
   /// 下载远端的全部文件（日期文件 + config.json）并与本地对比，不落盘。
@@ -413,6 +430,7 @@ class ClipStore extends ChangeNotifier {
     if (replace) {
       final total = await applyBackup(preview.content, replace: true);
       await _applySyncedSettings(preview.remoteSettings);
+      await _markSynced();
       return total;
     }
 
@@ -442,6 +460,7 @@ class ClipStore extends ChangeNotifier {
       await _persistTags();
       notifyListeners();
     }
+    await _markSynced();
     return _clips.length;
   }
 
