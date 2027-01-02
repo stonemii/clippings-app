@@ -47,6 +47,10 @@ const String _desktopUserAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
     'Chrome/120.0.0.0 Safari/537.36';
 
+/// X / Twitter 是 JS 渲染的 SPA：普通 UA 只拿到空壳页（head 里只有账号名）。
+/// 爬虫 UA 能拿到服务端渲染的 Twitter Card HTML，og:title / og:description 里带推文正文。
+const String _crawlerUserAgent = 'Twitterbot/1.0';
+
 /// 抓取一个链接的标题 / 摘要 / 封面地址。
 ///
 /// 只读网页前 160KB：og 标签都在 head 里，不需要整页。
@@ -71,7 +75,22 @@ Future<MetadataResult> fetchLinkMetadata(
 
   final second = await _fetchMetadata(url, _desktopUserAgent, timeout, maxBytes);
   if (second.ok) return second;
-  return first.error == '页面里没有标题信息' ? second : first;
+
+  // 第三次用爬虫 UA：X / Twitter 这类 SPA 只有爬虫 UA 才拿到服务端渲染的
+  // Twitter Card（og:title / og:description 含推文正文）。短链 t.co 也走这一步。
+  final host = hostOf(url) ?? '';
+  final maybeSocial = isSocialHost(host) || host == 't.co' || host.endsWith('.t.co');
+  var last = second;
+  if (maybeSocial) {
+    last = await _fetchMetadata(url, _crawlerUserAgent, timeout, maxBytes);
+    if (last.ok) return last;
+  }
+
+  const emptyPage = '页面里没有标题信息';
+  if (second.error == emptyPage || last.error == emptyPage) {
+    return const MetadataResult.failed(emptyPage);
+  }
+  return last;
 }
 
 Future<MetadataResult> _fetchMetadata(

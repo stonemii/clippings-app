@@ -18,6 +18,9 @@ const _siteNames = <String, String>{
   'github.com': 'GitHub',
   'youtube.com': 'YouTube',
   'medium.com': 'Medium',
+  'x.com': 'X',
+  'twitter.com': 'X',
+  'mobile.twitter.com': 'X',
 };
 
 const _siteTags = <String, String>{
@@ -267,7 +270,7 @@ String? defaultExportDateKey(List<ExportDateGroup> groups, {DateTime? now}) {
 }
 
 /// 当前 App 版本（与 pubspec.yaml 的 version 前缀一致，有测试兜底）
-const String kAppVersion = '1.6.18';
+const String kAppVersion = '1.6.19';
 
 /// 固定标签：用来标记内容「已处理完」，不可改名、不可删除，
 /// 新标签只能在标签管理里创建。

@@ -845,6 +845,13 @@ void main() {
       final r = detectContent(text: '正文在这里', title: '@李四 有用的标题')!;
       expect(r.title, '有用的标题');
     });
+
+    test('x.com 链接只有 URL 时标题显示「X 上的内容」', () {
+      final r = detectContent(text: 'https://x.com/jack/status/20')!;
+      expect(r.type, ClipType.link);
+      expect(r.domain, 'x.com');
+      expect(r.title, 'X 上的内容');
+    });
   });
 
   test('版本号与 pubspec 一致', () {
